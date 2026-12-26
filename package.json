@@ -1,6 +1,6 @@
 {
   "name": "magic-cue",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "MIT",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 4328",
     "lint": "eslint",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=DEP0205 --import ./scripts/test-register.mjs --test \"src/**/*.test.ts\""
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=DEP0205 --import ./scripts/test-register.mjs --test \"src/**/*.test.ts\"",
+    "desktop:pack": "npm run dist --prefix desktop"
   },
   "dependencies": {
     "next": "16.4.6",

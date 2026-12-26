@@ -1,7 +1,11 @@
 /node_modules
 /.next/
+/.next-standalone/
 /out/
 /build
+/desktop/node_modules
+/desktop/bundle
+/desktop/dist
 .DS_Store
 *.pem
 npm-debug.log*

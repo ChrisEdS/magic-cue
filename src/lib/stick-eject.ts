@@ -81,7 +81,7 @@ export async function runProcess(
   args: string[],
 ): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(/*turbopackIgnore: true*/ command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer | string) => {
@@ -121,7 +121,7 @@ async function waitUntilGone(
 export function launchEject(path: string, platform = process.platform): void {
   const spec = ejectCommand(platform, path);
   if (!spec) throw new Error("eject-unsupported");
-  const child = spawn(spec.command, spec.args, { detached: true, stdio: "ignore" });
+  const child = spawn(/*turbopackIgnore: true*/ spec.command, spec.args, { detached: true, stdio: "ignore" });
   child.unref();
 }
 

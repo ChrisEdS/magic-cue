@@ -1,0 +1,61 @@
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.join(appDir, "..");
+const distDirName = ".next-standalone";
+const standalone = path.join(repoRoot, distDirName, "standalone");
+const target = path.join(appDir, "bundle", "app");
+const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+
+const attempts = 3;
+for (let attempt = 1; attempt <= attempts; attempt += 1) {
+  try {
+    execFileSync(npx, ["next", "build"], {
+      cwd: repoRoot,
+      env: { ...process.env, MAGIC_CUE_STANDALONE: "1" },
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+    break;
+  } catch (error) {
+    if (attempt === attempts) throw error;
+    console.warn(`next build failed (attempt ${attempt}/${attempts}), trying again...`);
+  }
+}
+
+if (!existsSync(path.join(standalone, "server.js"))) {
+  throw new Error(`Standalone server missing: ${standalone}`);
+}
+
+rmSync(target, { recursive: true, force: true });
+mkdirSync(path.dirname(target), { recursive: true });
+cpSync(standalone, target, { recursive: true, dereference: true });
+
+const nextPackage = path.join(target, "node_modules", "next", "package.json");
+if (!existsSync(nextPackage)) {
+  throw new Error(`Standalone bundle is missing next: ${nextPackage}`);
+}
+if (lstatSync(path.join(target, "node_modules")).isSymbolicLink()) {
+  throw new Error("node_modules is a symlink. The packaged app would point at the build machine.");
+}
+
+for (const extra of ["desktop", "src", "AGENTS.md", "README.md", "eslint.config.mjs", "scripts"]) {
+  rmSync(path.join(target, extra), { recursive: true, force: true });
+}
+
+const staticSrc = path.join(repoRoot, distDirName, "static");
+const staticDest = path.join(target, distDirName, "static");
+if (existsSync(staticSrc)) {
+  mkdirSync(path.dirname(staticDest), { recursive: true });
+  cpSync(staticSrc, staticDest, { recursive: true });
+}
+
+const publicSrc = path.join(repoRoot, "public");
+if (existsSync(publicSrc)) {
+  cpSync(publicSrc, path.join(target, "public"), { recursive: true });
+}
+
+console.log(`Magic Cue server ready: ${target}`);
