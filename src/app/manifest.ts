@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Cue points on rekordbox playlists from a USB stick.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0b0b0b",
-    theme_color: "#0b0b0b",
+    background_color: "#e6e2d8",
+    theme_color: "#e6e2d8",
     icons: [
       {
         src: "/icon.svg",

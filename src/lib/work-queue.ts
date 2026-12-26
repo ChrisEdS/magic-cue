@@ -52,12 +52,16 @@ export function energyJobForPlaylist(
 }
 
 /**
- * Playlist cue jobs use `magic:{id}` or `magic:read|missing:mix|missing:out|all:mix|all:out:{id}`.
+ * Playlist cue jobs use `magic:{id}` or
+ * `magic:read|missing|all|selected:missing|selected:all` plus `mix|out|phase` then `{id}`.
  * `id` itself is `playlist:123` / `history:4`.
  */
+const MAGIC_PLAYLIST_KEY =
+  /^magic:(?:read:|selected:(?:missing|all):(?:mix|out|phase):|(?:missing|all):(?:mix|out|phase):)?/;
+
 export function playlistIdFromMagicJobKey(key: string): string | null {
   if (!key.startsWith("magic:")) return null;
-  const id = key.replace(/^magic:(?:read:|missing:mix:|missing:out:|all:mix:|all:out:)?/, "");
+  const id = key.replace(MAGIC_PLAYLIST_KEY, "");
   return id.length > 0 ? id : null;
 }
 

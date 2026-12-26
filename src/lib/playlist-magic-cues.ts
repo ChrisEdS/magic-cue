@@ -17,7 +17,7 @@ import {
   type CueStickStatus,
 } from "@/lib/stick-cues";
 
-export type PlaylistMagicPass = "mix" | "out";
+export type PlaylistMagicPass = "mix" | "out" | "phase";
 export type PlaylistMagicConflict = "skip" | "replace";
 export type PlaylistMagicSkipReason = "no-path" | "no-grid" | "no-phrases";
 
@@ -100,9 +100,9 @@ export function stickPlaylistMagicIo(
 }
 
 export function playlistMagicPreset(pass: PlaylistMagicPass): MagicPreset {
-  return pass === "out"
-    ? (MAGIC_PRESETS.find((preset) => preset.id === "out") ?? { id: "out", pass: "skip" })
-    : (MAGIC_PRESETS.find((preset) => preset.id === "mix") ?? { id: "mix", pass: "play" });
+  if (pass === "out") return MAGIC_PRESETS.find((preset) => preset.id === "out") ?? { id: "out", pass: "skip" };
+  if (pass === "phase") return MAGIC_PRESETS.find((preset) => preset.id === "phase") ?? { id: "phase" };
+  return MAGIC_PRESETS.find((preset) => preset.id === "mix") ?? { id: "mix", pass: "play" };
 }
 
 export function stickTracksForMagic(
@@ -114,6 +114,84 @@ export function stickTracksForMagic(
     const parsed = Number(track.id);
     return [{ pdbId: Number.isFinite(parsed) && parsed > 0 ? parsed : 0, filePath }];
   });
+}
+
+export type PlaylistMagicTrackRef = {
+  id: string;
+  filePath: string;
+  hasCues?: boolean;
+};
+
+/** First copy of each path wins; any known A–H on a later copy counts as cued. */
+export function uniqueStickTracksByPath(
+  tracks: ReadonlyArray<PlaylistMagicTrackRef>,
+): PlaylistMagicTrackRef[] {
+  const seen = new Map<string, PlaylistMagicTrackRef>();
+  for (const track of tracks) {
+    const filePath = track.filePath.trim();
+    if (!filePath) continue;
+    const prev = seen.get(filePath);
+    if (!prev) {
+      seen.set(filePath, { id: track.id, filePath, hasCues: track.hasCues });
+      continue;
+    }
+    if (hasKnownCues(track)) {
+      seen.set(filePath, { ...prev, hasCues: true });
+    } else if (prev.hasCues === undefined && typeof track.hasCues === "boolean") {
+      seen.set(filePath, { ...prev, hasCues: track.hasCues });
+    }
+  }
+  return [...seen.values()];
+}
+
+export function uniqueStickTracksFromSets(
+  sets: ReadonlyArray<{ tracks: readonly PlaylistMagicTrackRef[] }>,
+): PlaylistMagicTrackRef[] {
+  return uniqueStickTracksByPath(sets.flatMap((set) => set.tracks));
+}
+
+export type LibraryMagicTrackGroup<TSet> = {
+  set: TSet;
+  tracks: PlaylistMagicTrackInput[];
+};
+
+/**
+ * Unique files across playlists, assigned to the first playlist that lists them.
+ * Missing mode drops paths that already have A–H on any copy.
+ */
+export function libraryMagicTrackGroups<
+  TSet extends { tracks: readonly PlaylistMagicTrackRef[] },
+>(sets: readonly TSet[], mode: "missing" | "all"): LibraryMagicTrackGroup<TSet>[] {
+  const unique = uniqueStickTracksFromSets(sets);
+  const wanted = new Set(
+    (mode === "missing" ? unique.filter((track) => !hasKnownCues(track)) : unique).map(
+      (track) => track.filePath,
+    ),
+  );
+  const seen = new Set<string>();
+  const groups: LibraryMagicTrackGroup<TSet>[] = [];
+  for (const set of sets) {
+    const tracks: PlaylistMagicTrackInput[] = [];
+    for (const track of set.tracks) {
+      const filePath = track.filePath.trim();
+      if (!filePath || seen.has(filePath) || !wanted.has(filePath)) continue;
+      seen.add(filePath);
+      tracks.push(...stickTracksForMagic([{ id: track.id, filePath }]));
+    }
+    if (tracks.length) groups.push({ set, tracks });
+  }
+  return groups;
+}
+
+export function tracksForMagicSelection(
+  tracks: ReadonlyArray<PlaylistMagicTrackRef>,
+  selectedIds: ReadonlySet<string> | readonly string[],
+  mode: "missing" | "all",
+): PlaylistMagicTrackRef[] {
+  const ids = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
+  const selected = uniqueStickTracksByPath(tracks.filter((track) => ids.has(track.id)));
+  if (mode === "missing") return selected.filter((track) => !hasKnownCues(track));
+  return selected;
 }
 
 export function unreadStickTracksForCues(

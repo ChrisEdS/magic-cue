@@ -4,6 +4,7 @@ import { beatsFromBpm, type AnlzPhrase, type PhraseName } from "./anlz-cues.ts";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
+  libraryMagicTrackGroups,
   playlistMagicCuesForTrack,
   playlistMagicPreset,
   preserveKnownCues,
@@ -11,7 +12,10 @@ import {
   scanPlaylistMagic,
   stickCueCoverage,
   stickTracksForMagic,
+  tracksForMagicSelection,
   tracksForPlaylistMagicWrite,
+  uniqueStickTracksByPath,
+  uniqueStickTracksFromSets,
   unreadStickTracksForCues,
   writePlaylistMagic,
   type PlaylistMagicIo,
@@ -44,11 +48,12 @@ function ready(overrides: Partial<PlaylistMagicReady> = {}): PlaylistMagicReady 
   };
 }
 
-test("Mix and Out presets stay on the two structure passes", () => {
+test("Mix, Out, and Phase presets stay on the three maps", () => {
   assert.equal(playlistMagicPreset("mix").id, "mix");
   assert.equal(playlistMagicPreset("mix").pass, "play");
   assert.equal(playlistMagicPreset("out").id, "out");
   assert.equal(playlistMagicPreset("out").pass, "skip");
+  assert.equal(playlistMagicPreset("phase").id, "phase");
 });
 
 test("Mix lands mix-in at intro end; Out mixes in later and keeps section exits", () => {
@@ -65,6 +70,18 @@ test("Mix lands mix-in at intro end; Out mixes in later and keeps section exits"
   );
   assert.equal(mix.at(-1)?.name, "crates.player.structure.outro");
   assert.equal(out.at(-1)?.name, "crates.player.structure.outro");
+});
+
+test("Phase writes only A–D start, mix-in, drop, outro", () => {
+  const phase = playlistMagicCuesForTrack({ phrases: song, beats }, "phase", (key) => key);
+  assert.deepEqual(
+    phase.map((cue) => cue.slot),
+    [0, 1, 2, 3],
+  );
+  assert.equal(phase[0]?.name, "crates.player.structure.start");
+  assert.equal(phase[1]?.name, "crates.player.structure.entry");
+  assert.equal(phase[2]?.name, "crates.player.structure.drop");
+  assert.equal(phase[3]?.name, "crates.player.structure.outro");
 });
 
 test("skip leaves tracks that already have A–H; replace includes them", () => {
@@ -299,4 +316,77 @@ test("apply cue presence stamps matching paths and preserve keeps them across a 
   const kept = preserveKnownCues(stamped, reread);
   assert.equal(kept[0].tracks[0].hasCues, true);
   assert.equal(kept[0].tracks[1].hasCues, false);
+});
+
+test("unique stick tracks keep one path and treat any cued copy as known", () => {
+  assert.deepEqual(
+    uniqueStickTracksByPath([
+      { id: "1", filePath: "/a.mp3", hasCues: false },
+      { id: "1", filePath: "/a.mp3", hasCues: true },
+      { id: "2", filePath: "/b.mp3" },
+      { id: "3", filePath: "  " },
+      { id: "2", filePath: "/b.mp3", hasCues: false },
+    ]),
+    [
+      { id: "1", filePath: "/a.mp3", hasCues: true },
+      { id: "2", filePath: "/b.mp3", hasCues: false },
+    ],
+  );
+});
+
+test("library Magic Cue groups assign each file to the first playlist", () => {
+  const deep = stickSet({
+    id: "playlist:1",
+    tracks: [
+      stickTrack({ id: "1", filePath: "/a.mp3", hasCues: true }),
+      stickTrack({ id: "2", filePath: "/b.mp3", hasCues: false }),
+    ],
+  });
+  const night = stickSet({
+    id: "playlist:2",
+    tracks: [
+      stickTrack({ id: "2", filePath: "/b.mp3" }),
+      stickTrack({ id: "4", filePath: "/c.mp3" }),
+    ],
+  });
+  const unique = uniqueStickTracksFromSets([deep, night]);
+  assert.deepEqual(
+    unique.map((track) => track.filePath),
+    ["/a.mp3", "/b.mp3", "/c.mp3"],
+  );
+  assert.equal(unique.find((track) => track.filePath === "/a.mp3")?.hasCues, true);
+
+  const missing = libraryMagicTrackGroups([deep, night], "missing");
+  assert.deepEqual(
+    missing.map((group) => [group.set.id, group.tracks.map((track) => track.filePath)]),
+    [
+      ["playlist:1", ["/b.mp3"]],
+      ["playlist:2", ["/c.mp3"]],
+    ],
+  );
+
+  const all = libraryMagicTrackGroups([deep, night], "all");
+  assert.deepEqual(
+    all.map((group) => [group.set.id, group.tracks.map((track) => track.filePath)]),
+    [
+      ["playlist:1", ["/a.mp3", "/b.mp3"]],
+      ["playlist:2", ["/c.mp3"]],
+    ],
+  );
+});
+
+test("selected Magic Cue tracks honor missing vs replace", () => {
+  const tracks = [
+    stickTrack({ id: "1", filePath: "/a.mp3", hasCues: true }),
+    stickTrack({ id: "2", filePath: "/b.mp3", hasCues: false }),
+    stickTrack({ id: "3", filePath: "/c.mp3" }),
+  ];
+  assert.deepEqual(
+    tracksForMagicSelection(tracks, ["1", "2", "9"], "missing").map((track) => track.id),
+    ["2"],
+  );
+  assert.deepEqual(
+    tracksForMagicSelection(tracks, new Set(["1", "2"]), "all").map((track) => track.filePath),
+    ["/a.mp3", "/b.mp3"],
+  );
 });

@@ -1,8 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AnlzBeat, AnlzCue, AnlzPhrase } from "@/lib/anlz-cues";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { barJump, cuesMatch, snapCueTime, type AnlzBeat, type AnlzCue, type AnlzPhrase } from "@/lib/anlz-cues";
 import { CUE_COLORS } from "@/lib/cue-types";
+import { CueTip } from "@/components/CueTip";
 import { formatClock } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/react";
 import {
@@ -17,6 +26,8 @@ import {
   ROLE_KEY,
   collapsePhraseBands,
   phraseBoxStyle,
+  type PhraseBand,
+  type PhraseRole,
 } from "@/lib/phrase-map";
 import type { StickTrack } from "@/lib/rekordbox-stick";
 import type { DirLike } from "@/lib/rekordbox-stick-write";
@@ -33,53 +44,75 @@ import {
   saveStickHotCues,
 } from "@/lib/stick-cues";
 import { resolveStickFile } from "@/lib/stick-session";
+import { QUANTIZE_STORAGE_KEY, readLocal, writeLocal } from "@/lib/storage-keys";
 import { desktopVolumeName, volumeFileUrl } from "@/lib/stick-volume-client";
 import { isSafeVolumeName } from "@/lib/stick-volumes";
 import { loadWaveformBands, readAudioSource, type LoadedWaveform } from "@/lib/waveform-load";
-import { waveformLoudest, type WaveformBands } from "@/lib/waveform";
+import {
+  WAVE_ZOOM_MIN,
+  boxInWindow,
+  followWindow,
+  fractionFromRatio,
+  fractionOfTime,
+  timeFromFraction,
+  trackLead,
+  waveformLoudest,
+  waveformWindow,
+  windowRatio,
+  zoomAround,
+  type WaveWindow,
+  type WaveformBands,
+} from "@/lib/waveform";
+
+const OVERVIEW_WIN: WaveWindow = { start: 0, span: 1 };
 
 const PADS = "ABCDEFGH";
+const ZOOM_STEP = 1.25;
+const FLAG_DRAG_PX = 4;
 
-function drawBands(canvas: HTMLCanvasElement, bands: WaveformBands | null) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const width = canvas.width;
-  const height = canvas.height;
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#101010";
-  ctx.fillRect(0, 0, width, height);
-  if (!bands || bands.low.length === 0) return;
-  const count = bands.low.length;
-  const gain = Math.min(3, 0.92 / waveformLoudest(bands));
-  const mid = height / 2;
-  const room = (height / 2) * 0.82;
-  for (let x = 0; x < width; x += 1) {
-    const start = Math.floor((x / width) * count);
-    const end = Math.max(start + 1, Math.ceil(((x + 1) / width) * count));
-    let low = 0;
-    let body = 0;
-    let high = 0;
-    for (let index = Math.max(0, start); index < end && index < count; index += 1) {
-      low = Math.max(low, bands.low[index] ?? 0);
-      body = Math.max(body, bands.mid[index] ?? 0);
-      high = Math.max(high, bands.high[index] ?? 0);
-    }
-    ctx.fillStyle = "#f97316";
-    ctx.fillRect(x, mid - Math.min(room, low * gain * room), 1, Math.min(room, low * gain * room) * 2);
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(x, mid - Math.min(room, body * gain * room), 1, Math.min(room, body * gain * room) * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.fillRect(x, mid - Math.min(room, high * gain * room), 1, Math.min(room, high * gain * room) * 2);
-  }
+type DeckMode = "hand" | "phase" | "mix" | "out";
+type MagicPass = Exclude<DeckMode, "hand">;
+type GridKind = "off" | "wave" | "overview";
+
+type DeckLive = {
+  current: number;
+  span: number;
+  zoom: number;
+  beats: AnlzBeat[] | null;
+  hasGrid: boolean;
+  deckMode: DeckMode;
+  shownCues: AnlzCue[];
+  onPad: (slot: number, event: { shiftKey: boolean }) => void;
+  seekTo: (timeSec: number, snapped?: boolean) => void;
+  playFrom: (timeSec: number, snapped?: boolean) => void;
+  applyZoom: (nextZoom: number, anchor: number) => void;
+};
+
+function readQuantize(): boolean {
+  return readLocal(QUANTIZE_STORAGE_KEY, QUANTIZE_STORAGE_KEY) !== "0";
+}
+
+function subscribeQuantize(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(QUANTIZE_STORAGE_KEY, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(QUANTIZE_STORAGE_KEY, onStoreChange);
+  };
+}
+
+function writeQuantize(next: boolean) {
+  writeLocal(QUANTIZE_STORAGE_KEY, next ? "1" : "0");
+  window.dispatchEvent(new Event(QUANTIZE_STORAGE_KEY));
+}
+
+function presetOf(pass: MagicPass): MagicPreset {
+  return MAGIC_PRESETS.find((item) => item.id === pass) ?? (pass === "phase" ? { id: "phase" } : { id: pass, pass: pass === "out" ? "skip" : "play" });
 }
 
 function pdbIdOf(track: StickTrack): number {
   const parsed = Number(track.id);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
-
-function presetOf(pass: "mix" | "out"): MagicPreset {
-  return MAGIC_PRESETS.find((item) => item.id === pass) ?? { id: pass, pass: pass === "out" ? "skip" : "play" };
 }
 
 function volumeOf(root: DirLike): string | null {
@@ -102,6 +135,147 @@ async function audioUrlFor(root: DirLike, track: StickTrack): Promise<string | n
   return stickAudioUrl(path);
 }
 
+function ratioFromClientX(clientX: number, box: HTMLElement): number {
+  const rect = box.getBoundingClientRect();
+  if (!(rect.width > 0)) return 0;
+  return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+}
+
+function nextFreePad(cues: readonly AnlzCue[], from: number, to: number): number | null {
+  const used = new Set(cues.map((cue) => cue.slot));
+  for (let slot = from; slot <= to; slot += 1) {
+    if (!used.has(slot)) return slot;
+  }
+  return null;
+}
+
+function padForPhase(
+  role: PhraseRole,
+  mode: DeckMode,
+  cues: readonly AnlzCue[],
+  cardCues: readonly AnlzCue[],
+  bandTimeMs: number,
+): number | null {
+  if (mode === "phase") {
+    if (role === "intro") return 0;
+    if (role === "verse") return 1;
+    if (role === "chorus" || role === "up") return 2;
+    if (role === "outro") return 3;
+    return nextFreePad(cues, 0, 3);
+  }
+  if (mode === "mix" || mode === "out") {
+    const hit =
+      cardCues.find((cue) => Math.abs(cue.timeMs - bandTimeMs) < 80) ??
+      cues.find((cue) => Math.abs(cue.timeMs - bandTimeMs) < 80);
+    if (hit) return hit.slot;
+    return nextFreePad(cues, 0, 7);
+  }
+  return nextFreePad(cues, 0, 3);
+}
+
+function phaseGridTicks(
+  beats: readonly AnlzBeat[] | null,
+  span: number,
+  win: WaveWindow,
+  zoom: number,
+): { key: string; left: number; bar: boolean }[] {
+  if (!beats?.length || !(span > 0) || !(win.span > 0)) return [];
+  const showSubs = zoom >= 8;
+  const items: { key: string; left: number; bar: boolean }[] = [];
+  for (const beat of beats) {
+    if (beat.beat !== 1 && !showSubs) continue;
+    const left = windowRatio(beat.timeMs / 1000 / span, win);
+    if (left < 0 || left > 1) continue;
+    items.push({ key: `${beat.timeMs}-${beat.beat}`, left, bar: beat.beat === 1 });
+  }
+  if (items.length <= 180) return items;
+  const bars = items.filter((item) => item.bar);
+  if (bars.length <= 180) return bars;
+  const stride = Math.ceil(bars.length / 180);
+  return bars.filter((_, index) => index % stride === 0);
+}
+
+function drawGridTicks(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  beats: readonly AnlzBeat[],
+  durationSec: number,
+  win: WaveWindow,
+  kind: Exclude<GridKind, "off">,
+) {
+  if (!beats.length || !(durationSec > 0) || !(win.span > 0)) return;
+  const firstBar = beats.find((beat) => beat.beat === 1);
+  const secondBar = beats.find((beat) => beat.beat === 1 && beat.timeMs > (firstBar?.timeMs ?? 0));
+  const barPx =
+    firstBar && secondBar
+      ? ((secondBar.timeMs - firstBar.timeMs) / 1000 / durationSec / win.span) * width
+      : 0;
+  const showSubs = kind === "wave" && barPx >= 48;
+  for (const beat of beats) {
+    if (beat.beat !== 1 && !showSubs) continue;
+    const frac = beat.timeMs / 1000 / durationSec;
+    const x = Math.round(windowRatio(frac, win) * width);
+    if (x < -1 || x > width + 1) continue;
+    if (kind === "overview") {
+      ctx.fillStyle = "rgba(236,232,223,0.22)";
+      ctx.fillRect(x, height - 5, 1, 5);
+      continue;
+    }
+    const isBar = beat.beat === 1;
+    const tick = Math.max(isBar ? 10 : 6, Math.round(height * (isBar ? 0.22 : 0.1)));
+    ctx.fillStyle = isBar ? "rgba(236,232,223,0.32)" : "rgba(236,232,223,0.12)";
+    ctx.fillRect(x, 0, 1, tick);
+    ctx.fillRect(x, height - tick, 1, tick);
+  }
+}
+
+function drawBands(
+  canvas: HTMLCanvasElement,
+  bands: WaveformBands | null,
+  win: WaveWindow,
+  beats: readonly AnlzBeat[] | null,
+  durationSec: number,
+  grid: GridKind,
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const width = canvas.width;
+  const height = canvas.height;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#141414";
+  ctx.fillRect(0, 0, width, height);
+  if (bands && bands.low.length > 0 && win.span > 0) {
+    const count = bands.low.length;
+    const gain = Math.min(3, 0.92 / waveformLoudest(bands));
+    const mid = height / 2;
+    const room = (height / 2) * 0.82;
+    for (let x = 0; x < width; x += 1) {
+      const frac = win.start + (x / width) * win.span;
+      if (frac < 0 || frac > 1) continue;
+      const nextFrac = win.start + ((x + 1) / width) * win.span;
+      const start = Math.floor(Math.min(1, Math.max(0, frac)) * count);
+      const end = Math.max(start + 1, Math.ceil(Math.min(1, Math.max(0, nextFrac)) * count));
+      let low = 0;
+      let body = 0;
+      let high = 0;
+      for (let index = Math.max(0, start); index < end && index < count; index += 1) {
+        low = Math.max(low, bands.low[index] ?? 0);
+        body = Math.max(body, bands.mid[index] ?? 0);
+        high = Math.max(high, bands.high[index] ?? 0);
+      }
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(x, mid - Math.min(room, low * gain * room), 1, Math.min(room, low * gain * room) * 2);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(x, mid - Math.min(room, body * gain * room), 1, Math.min(room, body * gain * room) * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.fillRect(x, mid - Math.min(room, high * gain * room), 1, Math.min(room, high * gain * room) * 2);
+    }
+  }
+  if (grid === "off" || !beats?.length) return;
+  drawGridTicks(ctx, width, height, beats, durationSec, win, grid);
+}
+
 export function CueDeck({
   track,
   root,
@@ -118,7 +292,9 @@ export function CueDeck({
   const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overviewRef = useRef<HTMLCanvasElement>(null);
   const waveBoxRef = useRef<HTMLDivElement>(null);
+  const overviewBoxRef = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [audioError, setAudioError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -126,14 +302,35 @@ export function CueDeck({
   const [beats, setBeats] = useState<AnlzBeat[] | null>(null);
   const [phrases, setPhrases] = useState<AnlzPhrase[] | null>(null);
   const [hotCues, setHotCues] = useState<AnlzCue[]>([]);
+  const [manual, setManual] = useState<AnlzCue[] | null>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [magicPass, setMagicPass] = useState<"mix" | "out" | null>("mix");
+  const [deckMode, setDeckMode] = useState<DeckMode>("hand");
   const [offset, setOffset] = useState(0);
+  const [zoom, setZoom] = useState(WAVE_ZOOM_MIN);
+  const [viewStart, setViewStart] = useState(0);
+  const [follow, setFollow] = useState(true);
+  const quantizeOn = useSyncExternalStore(subscribeQuantize, readQuantize, () => true);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [dragSlot, setDragSlot] = useState<number | null>(null);
+  const pendingFlagRef = useRef<{ slot: number; x: number; y: number; moved: boolean } | null>(null);
   const playRef = useRef<() => void>(() => undefined);
+  const liveRef = useRef<DeckLive>({
+    current: 0,
+    span: 0,
+    zoom: WAVE_ZOOM_MIN,
+    beats: null,
+    hasGrid: false,
+    deckMode: "hand",
+    shownCues: [],
+    onPad: () => undefined,
+    seekTo: () => undefined,
+    playFrom: () => undefined,
+    applyZoom: () => undefined,
+  });
+  const shownCuesRef = useRef<AnlzCue[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,18 +347,24 @@ export function CueDeck({
       else setSrc(url);
       const [grid, cues] = await Promise.all([gridPromise, cuesPromise]);
       if (cancelled) return;
-      setBeats(grid);
-      setHotCues(cues ?? []);
+      if (grid?.length) setBeats(grid);
+      else setBeats((current) => current ?? grid);
+      if (cues) setHotCues(cues);
       const phraseList =
-        pdbId && grid?.length ? await readStickPhrases(root, pdbId, grid, path) : null;
+        pdbId && (grid?.length ? grid : null)
+          ? await readStickPhrases(root, pdbId, grid ?? [], path)
+          : null;
       if (cancelled) return;
-      setPhrases(phraseList);
+      if (phraseList?.length) setPhrases(phraseList);
+      else setPhrases((current) => current ?? phraseList);
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [root, track]);
+    // Cue-scan updates replace the track object; reload only when the file changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, track.id, track.filePath]);
 
   useEffect(() => {
     if (!src) return;
@@ -184,54 +387,67 @@ export function CueDeck({
     return () => window.removeEventListener("setbuilder-stick-will-eject", onEject);
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        return;
-      }
-      if (event.code === "Space") {
-        event.preventDefault();
-        playRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const paint = useCallback(() => {
-    const canvas = canvasRef.current;
-    const box = waveBoxRef.current;
-    if (!canvas || !box) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.max(1, Math.floor(box.clientWidth * ratio));
-    const height = Math.max(1, Math.floor(box.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    drawBands(canvas, wave?.bands ?? null);
-  }, [wave]);
-
-  useEffect(() => {
-    paint();
-    const box = waveBoxRef.current;
-    if (!box || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => paint());
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [paint]);
+  const span = duration > 0 ? duration : (wave?.durationMs ?? track.durationMs) / 1000;
+  const hasGrid = Boolean(beats && beats.length);
+  const quantize = quantizeOn && hasGrid;
+  const magicPass: MagicPass | null = deckMode === "hand" ? null : deckMode;
+  const padFrac = useMemo(() => {
+    if (!(span > 0)) return 0;
+    return trackLead(beats ?? [], track.bpm).pad / span;
+  }, [beats, span, track.bpm]);
+  const playFrac = span > 0 ? fractionOfTime(current, span) : 0;
+  const windowStart =
+    follow && zoom > WAVE_ZOOM_MIN ? followWindow(playFrac, zoom, padFrac) : viewStart;
+  const win = waveformWindow(zoom, windowStart, padFrac);
 
   const bands = useMemo(() => collapsePhraseBands(phrases, beats), [phrases, beats]);
   const overlay = useMemo(
-    () => (magicPass ? magicCues(phrases, beats, true, presetOf(magicPass), offset) : []),
-    [magicPass, phrases, beats, offset],
+    () => (magicPass ? magicCues(phrases, beats, quantize, presetOf(magicPass), offset) : []),
+    [magicPass, phrases, beats, quantize, offset],
   );
   const overlayCues = useMemo(() => magicToTrackCues(overlay, (key) => t(key)), [overlay, t]);
-  const shownCues = magicPass ? overlayCues : hotCues;
-  const span = duration > 0 ? duration : (wave?.durationMs ?? track.durationMs) / 1000;
-  const noGrid = !loading && !(beats && beats.length);
-  const noPhrases = !loading && !noGrid && !(phrases && phrases.length);
+  const baseCues = magicPass ? overlayCues : hotCues;
+  const shownCues = manual ?? baseCues;
+  const dirty =
+    !cuesMatch(shownCues, hotCues) && (manual != null || !magicPass || overlayCues.length > 0);
+  const noGrid = !loading && !hasGrid;
+  const noPhrases = !loading && hasGrid && !(phrases && phrases.length) && Boolean(magicPass);
+  const gridTicks = useMemo(() => phaseGridTicks(beats, span, win, zoom), [beats, span, win, zoom]);
+
+  const snapTime = useCallback(
+    (timeSec: number) => snapCueTime(Math.round(timeSec * 1000), beats ?? [], quantize) / 1000,
+    [beats, quantize],
+  );
+
+  const seekTo = useCallback(
+    (timeSec: number, snapped = true) => {
+      const audio = audioRef.current;
+      const next = Math.min(span, Math.max(0, snapped ? snapTime(timeSec) : timeSec));
+      if (audio && src) audio.currentTime = next;
+      setCurrent(next);
+    },
+    [snapTime, span, src],
+  );
+
+  const playFrom = useCallback(
+    (timeSec: number, snapped = false) => {
+      const audio = audioRef.current;
+      const next = Math.min(span, Math.max(0, snapped ? snapTime(timeSec) : timeSec));
+      if (audio && src) {
+        audio.currentTime = next;
+        void audio.play();
+      }
+      setCurrent(next);
+    },
+    [snapTime, span, src],
+  );
+
+  function applyZoom(nextZoom: number, anchor: number) {
+    const next = zoomAround(windowStart, zoom, anchor, nextZoom, padFrac);
+    setZoom(next.zoom);
+    setViewStart(next.start);
+    setFollow(false);
+  }
 
   function togglePlay() {
     const audio = audioRef.current;
@@ -240,21 +456,304 @@ export function CueDeck({
     else audio.pause();
   }
 
+  function chooseMode(next: DeckMode) {
+    setManual(null);
+    setDeckMode(next);
+  }
+
   useEffect(() => {
     playRef.current = togglePlay;
   });
 
-  function seek(event: React.PointerEvent<HTMLDivElement>) {
-    const audio = audioRef.current;
+  const editCues = useCallback(
+    (next: AnlzCue[]) => {
+      setManual(next);
+      setNote(null);
+    },
+    [],
+  );
+
+  const setPadAt = useCallback(
+    (slot: number, timeSec: number, name?: string) => {
+      const timeMs = Math.round(snapTime(timeSec) * 1000);
+      const letter = PADS[slot] ?? String(slot);
+      const existing = shownCues.find((cue) => cue.slot === slot);
+      editCues([
+        ...shownCues.filter((cue) => cue.slot !== slot),
+        { slot, timeMs, name: name?.trim() || existing?.name?.trim() || letter },
+      ]);
+    },
+    [editCues, shownCues, snapTime],
+  );
+
+  const clearPad = useCallback(
+    (slot: number) => {
+      editCues(shownCues.filter((cue) => cue.slot !== slot));
+    },
+    [editCues, shownCues],
+  );
+
+  const onPad = useCallback(
+    (slot: number, event: { shiftKey: boolean }) => {
+      if (deckMode === "phase" && slot >= 4) return;
+      if (event.shiftKey) {
+        if (shownCues.some((cue) => cue.slot === slot)) clearPad(slot);
+        return;
+      }
+      const cue = shownCues.find((item) => item.slot === slot);
+      if (cue) {
+        playFrom(cue.timeMs / 1000, false);
+        return;
+      }
+      setPadAt(slot, current);
+    },
+    [clearPad, current, deckMode, playFrom, setPadAt, shownCues],
+  );
+
+  useEffect(() => {
+    liveRef.current = {
+      current,
+      span,
+      zoom,
+      beats,
+      hasGrid,
+      deckMode,
+      shownCues,
+      onPad,
+      seekTo,
+      playFrom,
+      applyZoom,
+    };
+    shownCuesRef.current = shownCues;
+  });
+
+  const paint = useCallback(() => {
+    const canvas = canvasRef.current;
     const box = waveBoxRef.current;
-    if (!audio || !box || !(span > 0)) return;
-    const ratio = Math.min(1, Math.max(0, (event.clientX - box.getBoundingClientRect().left) / box.clientWidth));
-    audio.currentTime = ratio * span;
-    setCurrent(audio.currentTime);
+    if (canvas && box) {
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.floor(box.clientWidth * ratio));
+      const height = Math.max(1, Math.floor(box.clientHeight * ratio));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      drawBands(canvas, wave?.bands ?? null, win, beats, span, "wave");
+    }
+    const overview = overviewRef.current;
+    const overviewBox = overviewBoxRef.current;
+    if (overview && overviewBox) {
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.floor(overviewBox.clientWidth * ratio));
+      const height = Math.max(1, Math.floor(overviewBox.clientHeight * ratio));
+      if (overview.width !== width || overview.height !== height) {
+        overview.width = width;
+        overview.height = height;
+      }
+      drawBands(overview, wave?.bands ?? null, OVERVIEW_WIN, beats, span, "overview");
+    }
+  }, [wave, win, beats, span]);
+
+  useEffect(() => {
+    paint();
+    const nodes = [waveBoxRef.current, overviewBoxRef.current].filter(Boolean) as HTMLElement[];
+    if (!nodes.length || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => paint());
+    for (const node of nodes) observer.observe(node);
+    return () => observer.disconnect();
+  }, [paint]);
+
+  useEffect(() => {
+    const box = waveBoxRef.current;
+    if (!box) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const anchor = ratioFromClientX(event.clientX, box);
+      const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+      const next = zoomAround(windowStart, zoom, anchor, zoom * factor, padFrac);
+      setZoom(next.zoom);
+      setViewStart(next.start);
+      setFollow(false);
+    };
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => box.removeEventListener("wheel", onWheel);
+  }, [padFrac, windowStart, zoom]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      const live = liveRef.current;
+      if (event.code === "Space") {
+        event.preventDefault();
+        playRef.current();
+        return;
+      }
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        live.seekTo(barJump(live.current * 1000, live.span * 1000, live.beats ?? [], -1) / 1000, false);
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        live.seekTo(barJump(live.current * 1000, live.span * 1000, live.beats ?? [], 1) / 1000, false);
+        return;
+      }
+      if ((event.key === "+" || event.key === "=") && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        live.applyZoom(live.zoom * ZOOM_STEP, 0.5);
+        return;
+      }
+      if ((event.key === "-" || event.key === "_") && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        live.applyZoom(live.zoom / ZOOM_STEP, 0.5);
+        return;
+      }
+      if (event.key === "q" || event.key === "Q") {
+        if (!live.hasGrid) return;
+        event.preventDefault();
+        writeQuantize(!readQuantize());
+        return;
+      }
+      const digit = event.code.startsWith("Digit")
+        ? Number(event.code.slice(5))
+        : event.code.startsWith("Numpad")
+          ? Number(event.code.slice(6))
+          : 0;
+      if (digit >= 1 && digit <= 8) {
+        event.preventDefault();
+        live.onPad(digit - 1, event);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function seekFromBox(clientX: number, box: HTMLElement, window: WaveWindow, snap: boolean) {
+    if (!(span > 0)) return;
+    const frac = fractionFromRatio(ratioFromClientX(clientX, box), window);
+    seekTo(timeFromFraction(frac, span), snap);
+  }
+
+  function onWavePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const flag = (event.target as HTMLElement).closest("[data-cue-slot]");
+    if (flag) {
+      const slot = Number(flag.getAttribute("data-cue-slot"));
+      if (!Number.isFinite(slot)) return;
+      event.preventDefault();
+      shownCuesRef.current = shownCues;
+      setFollow(false);
+      pendingFlagRef.current = { slot, x: event.clientX, y: event.clientY, moved: false };
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      return;
+    }
+    seekFromBox(event.clientX, event.currentTarget, win, true);
+  }
+
+  function onWavePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const pending = pendingFlagRef.current;
+    if (!pending || !(span > 0)) return;
+    if (!pending.moved) {
+      if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < FLAG_DRAG_PX) return;
+      pending.moved = true;
+      setDragSlot(pending.slot);
+    }
+    const frac = fractionFromRatio(ratioFromClientX(event.clientX, event.currentTarget), win);
+    const timeMs = Math.round(Math.min(span, Math.max(0, timeFromFraction(frac, span))) * 1000);
+    const currentCues = shownCuesRef.current;
+    const next = currentCues.some((item) => item.slot === pending.slot)
+      ? currentCues.map((item) => (item.slot === pending.slot ? { ...item, timeMs } : item))
+      : [...currentCues, { slot: pending.slot, timeMs, name: PADS[pending.slot] ?? String(pending.slot) }];
+    shownCuesRef.current = next;
+    editCues(next);
+  }
+
+  function onWavePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const pending = pendingFlagRef.current;
+    pendingFlagRef.current = null;
+    if (!pending) return;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* already released */
+    }
+    if (!pending.moved) {
+      setDragSlot(null);
+      const cue = shownCuesRef.current.find((item) => item.slot === pending.slot);
+      if (cue) playFrom(cue.timeMs / 1000, false);
+      return;
+    }
+    setDragSlot(null);
+    const currentCues = shownCuesRef.current;
+    const cue = currentCues.find((item) => item.slot === pending.slot);
+    if (!cue) return;
+    const timeMs = Math.round(snapTime(cue.timeMs / 1000) * 1000);
+    const next = currentCues.map((item) => (item.slot === pending.slot ? { ...item, timeMs } : item));
+    shownCuesRef.current = next;
+    editCues(next);
+  }
+
+  function onOverviewPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.detail === 2) {
+      setZoom(WAVE_ZOOM_MIN);
+      setViewStart(waveformWindow(WAVE_ZOOM_MIN, 0, padFrac).start);
+      setFollow(true);
+      return;
+    }
+    const box = event.currentTarget;
+    const startX = event.clientX;
+    const origin = windowStart;
+    const startZoom = zoom;
+    let dragged = false;
+    const onMove = (move: PointerEvent) => {
+      const dx = move.clientX - startX;
+      if (!dragged && Math.abs(dx) < 4) return;
+      dragged = true;
+      if (startZoom <= WAVE_ZOOM_MIN) return;
+      setFollow(false);
+      setViewStart(waveformWindow(startZoom, origin + dx / box.clientWidth, padFrac).start);
+    };
+    const onUp = (up: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (dragged) return;
+      seekFromBox(up.clientX, box, OVERVIEW_WIN, true);
+      if (startZoom <= WAVE_ZOOM_MIN) return;
+      const ratio = ratioFromClientX(up.clientX, box);
+      const currentWin = waveformWindow(startZoom, origin, padFrac);
+      const left = Math.max(0, currentWin.start);
+      const right = Math.min(1, currentWin.start + currentWin.span);
+      if (ratio < left || ratio > right) {
+        setViewStart(followWindow(ratio, startZoom, padFrac));
+        setFollow(false);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function onPhaseClick(band: PhraseBand, event: { shiftKey: boolean }) {
+    const timeSec = band.timeMs / 1000;
+    const pad = padForPhase(band.role, deckMode, shownCues, overlayCues, band.timeMs);
+    const empty = pad != null && !shownCues.some((cue) => cue.slot === pad);
+    if (event.shiftKey || empty) {
+      if (pad != null) {
+        setPadAt(pad, timeSec, t(ROLE_KEY[band.role]));
+        return;
+      }
+    }
+    seekTo(timeSec);
+  }
+
+  function toggleQuantize() {
+    if (!hasGrid) return;
+    writeQuantize(!quantizeOn);
   }
 
   async function save() {
-    if (!overlayCues.length) return;
     setSaving(true);
     setNote(null);
     try {
@@ -264,9 +763,10 @@ export function CueDeck({
         return;
       }
       const pdbId = pdbIdOf(track);
-      const status = await saveStickHotCues(writable, pdbId, overlayCues, track.filePath);
+      const status = await saveStickHotCues(writable, pdbId, shownCues, track.filePath);
       if (status === "written") {
-        setHotCues(overlayCues);
+        setHotCues(shownCues);
+        setManual(null);
         setNote(t("deck.saved"));
         onSaved(track.filePath);
       } else {
@@ -279,6 +779,61 @@ export function CueDeck({
     }
   }
 
+  const overviewLeft = `${Math.max(0, win.start) * 100}%`;
+  const overviewWidth = `${Math.max(2, (Math.min(1, win.start + win.span) - Math.max(0, win.start)) * 100)}%`;
+  const playInZoom = windowRatio(playFrac, win);
+  const zoomLabel = zoom <= WAVE_ZOOM_MIN ? "1×" : `${zoom >= 10 ? Math.round(zoom) : Math.round(zoom * 10) / 10}×`;
+  const nowMs = current * 1000;
+  const modes: {
+    id: DeckMode;
+    label: "deck.modePhase" | "deck.modeMix" | "deck.modeOut" | "deck.modeHand";
+    aria: "deck.modePhaseAria" | "deck.modeMixAria" | "deck.modeOutAria" | "deck.modeHandAria";
+    tip: "deck.tip.phase" | "deck.tip.mix" | "deck.tip.out" | "deck.tip.hand";
+  }[] = [
+    { id: "phase", label: "deck.modePhase", aria: "deck.modePhaseAria", tip: "deck.tip.phase" },
+    { id: "mix", label: "deck.modeMix", aria: "deck.modeMixAria", tip: "deck.tip.mix" },
+    { id: "out", label: "deck.modeOut", aria: "deck.modeOutAria", tip: "deck.tip.out" },
+    { id: "hand", label: "deck.modeHand", aria: "deck.modeHandAria", tip: "deck.tip.hand" },
+  ];
+
+  function renderPad(letter: string, slot: number, size: "ad" | "eh") {
+    const cue = shownCues.find((item) => item.slot === slot);
+    const locked = deckMode === "phase" && slot >= 4;
+    const label = cue?.name?.trim() || (cue ? formatClock(cue.timeMs / 1000) : t("deck.emptyPad"));
+    const tip = locked
+      ? t("deck.tip.padLocked")
+      : cue
+        ? t("deck.tip.padLive", { letter })
+        : t("deck.tip.padEmpty", { letter });
+    const aria = locked
+      ? t("deck.ehLocked")
+      : cue
+        ? t("deck.playPad", { letter })
+        : t("deck.setPad", { letter });
+    return (
+      <CueTip key={letter} text={tip}>
+        <button
+          type="button"
+          className={["pad", size === "ad" ? "is-ad" : "is-eh", cue ? "is-on" : "", locked ? "is-locked" : ""]
+            .filter(Boolean)
+            .join(" ")}
+          style={cue && !locked ? { background: CUE_COLORS[slot] ?? CUE_COLORS[0] } : undefined}
+          disabled={locked}
+          aria-label={aria}
+          onClick={(event) => onPad(slot, event)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            if (locked || !cue) return;
+            clearPad(slot);
+          }}
+        >
+          <strong>{letter}</strong>
+          <span>{locked ? "—" : label}</span>
+        </button>
+      </CueTip>
+    );
+  }
+
   return (
     <section className="cue-deck">
       <header className="cue-deck-head">
@@ -289,6 +844,7 @@ export function CueDeck({
           </p>
         </div>
         <div className="cue-deck-clock">
+          {dirty ? <span className="cue-unsaved">{t("deck.unsaved")}</span> : null}
           <span>{formatClock(current)}</span>
           <span>{formatClock(span)}</span>
         </div>
@@ -307,9 +863,52 @@ export function CueDeck({
       ) : null}
 
       <div
+        className="cue-overview"
+        ref={overviewBoxRef}
+        onPointerDown={onOverviewPointerDown}
+        role="slider"
+        aria-label={t("deck.overviewAria")}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(span)}
+        aria-valuenow={Math.round(current)}
+        tabIndex={0}
+      >
+        <canvas ref={overviewRef} />
+        {bands.map((band) => {
+          const box = phraseBoxStyle(band.timeMs, band.endMs, span * 1000);
+          if (!box) return null;
+          return (
+            <span
+              key={`ov-ph-${band.role}-${band.timeMs}`}
+              className="overview-phrase"
+              style={{ ...box, background: ROLE_COLOR[band.role] }}
+            />
+          );
+        })}
+        <span className="cue-overview-view" style={{ left: overviewLeft, width: overviewWidth }} />
+        {span > 0 ? (
+          <span className="cue-playhead" style={{ left: `${Math.min(100, Math.max(0, playFrac * 100))}%` }} />
+        ) : null}
+        {shownCues.map((cue) => {
+          const left = fractionOfTime(cue.timeMs / 1000, span) * 100;
+          if (left < 0 || left > 100) return null;
+          return (
+            <span
+              key={`ov-${cue.slot}`}
+              className="cue-overview-flag"
+              style={{ left: `${left}%`, background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0] }}
+            />
+          );
+        })}
+      </div>
+
+      <div
         className="cue-wave"
         ref={waveBoxRef}
-        onPointerDown={seek}
+        onPointerDown={onWavePointerDown}
+        onPointerMove={onWavePointerMove}
+        onPointerUp={onWavePointerUp}
+        onPointerCancel={onWavePointerUp}
         role="slider"
         aria-label={t("deck.seekAria")}
         aria-valuemin={0}
@@ -318,146 +917,239 @@ export function CueDeck({
         tabIndex={0}
       >
         <canvas ref={canvasRef} />
-        {span > 0 ? (
-          <span className="cue-playhead" style={{ left: `${Math.min(100, (current / span) * 100)}%` }} />
+        {span > 0 && playInZoom >= 0 && playInZoom <= 1 ? (
+          <span className="cue-playhead" style={{ left: `${playInZoom * 100}%` }} />
         ) : null}
-        {shownCues.map((cue) =>
-          span > 0 ? (
-            <span
-              key={`${magicPass ?? "hot"}-${cue.slot}`}
-              className="cue-flag"
-              style={{
-                left: `${Math.min(100, (cue.timeMs / 1000 / span) * 100)}%`,
-                background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0],
-              }}
-              title={`${PADS[cue.slot] ?? cue.slot} ${cue.name}`}
-            >
-              {PADS[cue.slot] ?? String(cue.slot)}
-            </span>
-          ) : null,
-        )}
-      </div>
-
-      <div className="phrase-band" aria-label={t("crates.player.structureMap")}>
-        {bands.map((band) => {
-          const box = phraseBoxStyle(band.timeMs, band.endMs, span * 1000);
-          if (!box) return null;
+        {shownCues.map((cue) => {
+          const left = windowRatio(fractionOfTime(cue.timeMs / 1000, span), win);
+          if (left < 0 || left > 1) return null;
           return (
             <span
-              key={`${band.role}-${band.timeMs}`}
-              className="phrase-slice"
-              style={{ ...box, background: ROLE_COLOR[band.role] }}
-              title={t(ROLE_KEY[band.role])}
+              key={`wave-${cue.slot}`}
+              data-cue-slot={cue.slot}
+              className={["cue-flag", dragSlot === cue.slot ? "is-drag" : ""].filter(Boolean).join(" ")}
+              style={{
+                left: `${left * 100}%`,
+                background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0],
+              }}
+              data-tooltip={t("deck.tip.flag", { letter: PADS[cue.slot] ?? String(cue.slot) })}
             >
-              {t(ROLE_KEY[band.role])}
+              {PADS[cue.slot] ?? String(cue.slot)}
             </span>
           );
         })}
       </div>
 
+      <div className="phrase-band" aria-label={t("deck.phaseAria")}>
+        {bands.map((band) => {
+          const box = boxInWindow(band.timeMs / 1000 / span, band.endMs / 1000 / span, win);
+          if (!box || !(span > 0)) return null;
+          const active = nowMs >= band.timeMs && nowMs < band.endMs;
+          return (
+            <button
+              key={`${band.role}-${band.timeMs}`}
+              type="button"
+              className={["phrase-slice", active ? "is-now" : ""].filter(Boolean).join(" ")}
+              style={{ ...box, background: ROLE_COLOR[band.role] }}
+              data-tooltip={t("deck.tip.phrase")}
+              onClick={(event) => onPhaseClick(band, event)}
+            >
+              <span>{t(ROLE_KEY[band.role])}</span>
+              <em>{band.bars}</em>
+            </button>
+          );
+        })}
+        {gridTicks.map((tick) => (
+          <span
+            key={tick.key}
+            className={["phrase-grid-tick", tick.bar ? "is-bar" : ""].filter(Boolean).join(" ")}
+            style={{ left: `${tick.left * 100}%` }}
+          />
+        ))}
+        {span > 0 && playInZoom >= 0 && playInZoom <= 1 ? (
+          <span className="cue-playhead" style={{ left: `${playInZoom * 100}%` }} />
+        ) : null}
+      </div>
+
       <div className="cue-tools">
         {onPrev ? (
-          <button type="button" className="btn" onClick={onPrev} aria-label={t("deck.prev")}>
+          <button
+            type="button"
+            className="btn"
+            onClick={onPrev}
+            aria-label={t("deck.prev")}
+            data-tooltip={t("deck.tip.prev")}
+          >
             ←
           </button>
         ) : null}
-        <button type="button" className="btn primary" disabled={!src || audioError} onClick={togglePlay}>
-          {playing ? t("deck.pause") : t("deck.play")}
-        </button>
+        <CueTip text={t("deck.tip.play")}>
+          <button type="button" className="btn primary" disabled={!src || audioError} onClick={togglePlay}>
+            {playing ? t("deck.pause") : t("deck.play")}
+          </button>
+        </CueTip>
         {onNext ? (
-          <button type="button" className="btn" onClick={onNext} aria-label={t("deck.next")}>
+          <button
+            type="button"
+            className="btn"
+            onClick={onNext}
+            aria-label={t("deck.next")}
+            data-tooltip={t("deck.tip.next")}
+          >
             →
           </button>
         ) : null}
-        <button
-          type="button"
-          className="btn"
-          aria-pressed={magicPass === "mix"}
-          aria-label={t("crates.player.magic.mixAria")}
-          title={t("crates.player.magicTip")}
-          onClick={() => setMagicPass((value) => (value === "mix" ? null : "mix"))}
-        >
-          {t("library.stick.magicMix")}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          aria-pressed={magicPass === "out"}
-          aria-label={t("crates.player.magic.outAria")}
-          title={t("crates.player.magicTip")}
-          onClick={() => setMagicPass((value) => (value === "out" ? null : "out"))}
-        >
-          {t("library.stick.magicOut")}
-        </button>
+        <div className="mode-bar" role="group" aria-label={t("deck.magic")}>
+          {modes.map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              className={["btn", deckMode === mode.id ? "is-signal" : ""].filter(Boolean).join(" ")}
+              aria-pressed={deckMode === mode.id}
+              aria-label={t(mode.aria)}
+              data-tooltip={t(mode.tip)}
+              onClick={() => chooseMode(mode.id)}
+            >
+              {t(mode.label)}
+            </button>
+          ))}
+        </div>
         {magicPass ? (
           <>
             <button
               type="button"
               className="btn"
+              aria-label={t("deck.offsetMinus1")}
+              data-tooltip={t("deck.tip.offsetMinus1")}
+              onClick={() => {
+                setManual(null);
+                setOffset((value) => value - 1);
+              }}
+            >
+              −1
+            </button>
+            <button
+              type="button"
+              className="btn"
               aria-label={t("crates.player.magicOffsetEarlier")}
-              title={t("crates.player.magicOffsetTip")}
-              onClick={() => setOffset((value) => value - 4)}
+              data-tooltip={t("deck.tip.offsetMinus4")}
+              onClick={() => {
+                setManual(null);
+                setOffset((value) => value - 4);
+              }}
             >
               −4
             </button>
-            <span className="cue-offset" title={t("crates.player.magicOffsetTip")}>
+            <span className="cue-offset" data-tooltip={t("deck.tip.offset")}>
               {t("deck.offset", { bars: offset > 0 ? `+${offset}` : String(offset) })}
             </span>
             <button
               type="button"
               className="btn"
               aria-label={t("crates.player.magicOffsetLater")}
-              title={t("crates.player.magicOffsetTip")}
-              onClick={() => setOffset((value) => value + 4)}
+              data-tooltip={t("deck.tip.offsetPlus4")}
+              onClick={() => {
+                setManual(null);
+                setOffset((value) => value + 4);
+              }}
             >
               +4
             </button>
             <button
               type="button"
-              className="btn primary"
-              disabled={saving || overlayCues.length === 0}
-              title={t("deck.saveTip")}
-              onClick={() => void save()}
+              className="btn"
+              aria-label={t("deck.offsetPlus1")}
+              data-tooltip={t("deck.tip.offsetPlus1")}
+              onClick={() => {
+                setManual(null);
+                setOffset((value) => value + 1);
+              }}
             >
-              {t("deck.save")}
+              +1
             </button>
           </>
         ) : (
           <span className="cue-offset">{t("deck.pads")}</span>
         )}
+        <CueTip text={t("deck.saveTip")}>
+          <button type="button" className="btn primary" disabled={saving || !dirty} onClick={() => void save()}>
+            {t("deck.save")}
+          </button>
+        </CueTip>
+      </div>
+
+      <div className="cue-tools cue-zoom-tools">
+        <button
+          type="button"
+          className="btn"
+          aria-label={t("deck.zoomOut")}
+          data-tooltip={t("deck.tip.zoomOut")}
+          onClick={() => applyZoom(zoom / ZOOM_STEP, 0.5)}
+        >
+          −
+        </button>
+        <span className="cue-offset" data-tooltip={t("deck.tip.zoom")}>
+          {zoomLabel}
+        </span>
+        <button
+          type="button"
+          className="btn"
+          aria-label={t("deck.zoomIn")}
+          data-tooltip={t("deck.tip.zoomIn")}
+          onClick={() => applyZoom(zoom * ZOOM_STEP, 0.5)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="btn"
+          aria-label={t("deck.zoomReset")}
+          data-tooltip={t("deck.tip.zoomReset")}
+          onClick={() => {
+            setZoom(WAVE_ZOOM_MIN);
+            setViewStart(waveformWindow(WAVE_ZOOM_MIN, 0, padFrac).start);
+            setFollow(true);
+          }}
+        >
+          {t("deck.zoomReset")}
+        </button>
+        <button
+          type="button"
+          className={["btn", follow ? "is-signal" : ""].filter(Boolean).join(" ")}
+          aria-pressed={follow}
+          aria-label={t("deck.followAria")}
+          data-tooltip={t("deck.tip.follow")}
+          onClick={() => setFollow((value) => !value)}
+        >
+          {t("deck.follow")}
+        </button>
+        <CueTip text={hasGrid ? t("deck.tip.quantize") : t("deck.tip.quantizeOff")}>
+          <button
+            type="button"
+            className={["btn", quantize ? "is-signal" : ""].filter(Boolean).join(" ")}
+            aria-pressed={quantize}
+            aria-label={t("deck.quantizeAria")}
+            disabled={!hasGrid}
+            onClick={toggleQuantize}
+          >
+            {t("deck.quantize")}
+          </button>
+        </CueTip>
       </div>
 
       {loading && !src && !audioError ? <p className="deck-note">{t("deck.loading")}</p> : null}
       {audioError ? <p className="deck-note">{t("deck.noAudio")}</p> : null}
       {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
       {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
+      {deckMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
       {note ? <p className="deck-note">{note}</p> : null}
 
-      <div className="pad-row" aria-label={t("deck.pads")}>
-        {PADS.split("").map((letter, slot) => {
-          const cue = shownCues.find((item) => item.slot === slot);
-          return (
-            <button
-              key={letter}
-              type="button"
-              className={["pad", cue ? "is-on" : ""].filter(Boolean).join(" ")}
-              style={cue ? { background: CUE_COLORS[slot] ?? CUE_COLORS[0] } : undefined}
-              disabled={!cue || !(span > 0)}
-              onClick={() => {
-                const audio = audioRef.current;
-                if (!audio || !cue) return;
-                audio.currentTime = cue.timeMs / 1000;
-                setCurrent(audio.currentTime);
-              }}
-            >
-              <strong>{letter}</strong>
-              <span>{cue ? cue.name || formatClock(cue.timeMs / 1000) : t("deck.emptyPad")}</span>
-            </button>
-          );
-        })}
+      <div className="pad-bank" aria-label={t("deck.pads")}>
+        <div className="pad-row pad-row-ad">{PADS.slice(0, 4).split("").map((letter, slot) => renderPad(letter, slot, "ad"))}</div>
+        <div className="pad-row pad-row-eh">{PADS.slice(4).split("").map((letter, index) => renderPad(letter, index + 4, "eh"))}</div>
       </div>
 
-      {magicPass && overlay.length ? (
+      {magicPass && overlay.length && !manual ? (
         <ol className="cue-legend">
           {overlay.map((cue) => (
             <li key={cue.slot}>

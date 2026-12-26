@@ -13,16 +13,15 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#161616",
-          borderRadius: 40,
+          background: "#141414",
         }}
       >
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 92 }}>
-          <div style={{ width: 14, height: 42, borderRadius: 8, background: "#8aa394" }} />
-          <div style={{ width: 14, height: 64, borderRadius: 8, background: "#b7cfc0" }} />
-          <div style={{ width: 14, height: 88, borderRadius: 8, background: "#d7e4db" }} />
-          <div style={{ width: 14, height: 70, borderRadius: 8, background: "#b7cfc0" }} />
-          <div style={{ width: 14, height: 48, borderRadius: 8, background: "#8aa394" }} />
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 10, height: 96 }}>
+          <div style={{ width: 12, height: 40, background: "#e6e2d8" }} />
+          <div style={{ width: 12, height: 66, background: "#e6e2d8" }} />
+          <div style={{ width: 12, height: 96, background: "#ff4d1a" }} />
+          <div style={{ width: 12, height: 72, background: "#e6e2d8" }} />
+          <div style={{ width: 12, height: 50, background: "#e6e2d8" }} />
         </div>
       </div>
     ),

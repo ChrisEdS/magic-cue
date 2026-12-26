@@ -197,3 +197,27 @@ test("playlist cue jobs match read, missing, and all keys", () => {
   assert.equal(magicJobForPlaylist(jobs, "history:2")?.id, "missing");
   assert.equal(magicJobForPlaylist(jobs, "playlist:9"), undefined);
 });
+
+test("playlist cue jobs match Phase and selected keys", () => {
+  const jobs = [
+    {
+      id: "phase",
+      operation: "magic-cues" as const,
+      key: "magic:all:phase:playlist:3",
+      label: "Alle auf Phase",
+      status: "running" as const,
+      position: 0,
+    },
+    {
+      id: "selected",
+      operation: "magic-cues" as const,
+      key: "magic:selected:missing:out:history:8",
+      label: "Gewählte fehlend mit Out",
+      status: "queued" as const,
+      position: 1,
+    },
+  ];
+  assert.equal(magicJobForPlaylist(jobs, "playlist:3")?.id, "phase");
+  assert.equal(magicJobForPlaylist(jobs, "history:8")?.id, "selected");
+  assert.equal(magicJobForPlaylist(jobs, "playlist:8"), undefined);
+});

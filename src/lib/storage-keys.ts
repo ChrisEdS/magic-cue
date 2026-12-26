@@ -9,6 +9,8 @@ export const LANG_EVENT = "magic-cue-lang";
 export const STICK_IDB_NAME = "magic-cue-stick";
 export const STICK_IDB_NAME_LEGACY = "magic-cue-stick";
 
+export const QUANTIZE_STORAGE_KEY = "magic-cue-quantize";
+
 export function readLocal(key: string, legacy: string): string | null {
   if (typeof localStorage === "undefined") return null;
   const current = localStorage.getItem(key);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CueTip } from "@/components/CueTip";
 import { energyMenuGate } from "@/lib/energy-menu";
 import { useI18n } from "@/lib/i18n/react";
 
@@ -76,6 +77,39 @@ function MenuItem({
   );
 }
 
+function CompactPass({
+  primary,
+  disabled,
+  label,
+  count,
+  showCount,
+  tip,
+  onClick,
+}: {
+  primary?: boolean;
+  disabled: boolean;
+  label: string;
+  count: number;
+  showCount: boolean;
+  tip: string;
+  onClick: () => void;
+}) {
+  return (
+    <CueTip text={tip}>
+      <button
+        type="button"
+        className={["btn compact", primary ? "primary" : ""].filter(Boolean).join(" ")}
+        disabled={disabled}
+        aria-label={tip}
+        onClick={onClick}
+      >
+        {label}
+        {showCount && count ? ` · ${count}` : ""}
+      </button>
+    </CueTip>
+  );
+}
+
 export function MagicCuePlaylistMenu({
   busy,
   busyHint,
@@ -84,14 +118,25 @@ export function MagicCuePlaylistMenu({
   cuesProgress,
   fileCount,
   missingCount,
+  selectedCount = 0,
+  selectedMissingCount = 0,
+  layout = "compact",
   ariaLabel,
   moreAria,
   onChooseStick,
   onRead,
+  onMissingPhase,
   onMissingMix,
   onMissingOut,
+  onAllPhase,
   onAllMix,
   onAllOut,
+  onSelectedMissingPhase,
+  onSelectedMissingMix,
+  onSelectedMissingOut,
+  onSelectedAllPhase,
+  onSelectedAllMix,
+  onSelectedAllOut,
 }: {
   busy?: boolean;
   busyHint?: string;
@@ -100,18 +145,30 @@ export function MagicCuePlaylistMenu({
   cuesProgress?: { done: number; total: number } | null;
   fileCount: number;
   missingCount: number;
+  selectedCount?: number;
+  selectedMissingCount?: number;
+  layout?: "compact" | "groups";
   ariaLabel?: string;
   moreAria?: string;
   onChooseStick?: () => void;
-  onRead: () => void;
+  onRead?: () => void;
+  onMissingPhase: () => void;
   onMissingMix: () => void;
   onMissingOut: () => void;
+  onAllPhase: () => void;
   onAllMix: () => void;
   onAllOut: () => void;
+  onSelectedMissingPhase?: () => void;
+  onSelectedMissingMix?: () => void;
+  onSelectedMissingOut?: () => void;
+  onSelectedAllPhase?: () => void;
+  onSelectedAllMix?: () => void;
+  onSelectedAllOut?: () => void;
 }) {
   const { t } = useI18n();
   const gate = energyMenuGate({ stickReady, fileCount, tagsReady: cuesReady });
   const locked = Boolean(busy);
+  const selected = selectedCount > 0;
   const loadingText =
     cuesProgress && cuesProgress.total > 0
       ? t("library.stick.magicLoadingProgress", cuesProgress)
@@ -122,6 +179,124 @@ export function MagicCuePlaylistMenu({
       ? loadingText
       : t("library.stick.magicTip");
   const actionsReady = gate === "actions" && !locked;
+  const missingN = selected ? selectedMissingCount : missingCount;
+  const replaceN = selected ? selectedCount : fileCount;
+  const missingPhase = selected ? onSelectedMissingPhase ?? onMissingPhase : onMissingPhase;
+  const missingMix = selected ? onSelectedMissingMix ?? onMissingMix : onMissingMix;
+  const missingOut = selected ? onSelectedMissingOut ?? onMissingOut : onMissingOut;
+  const replacePhase = selected ? onSelectedAllPhase ?? onAllPhase : onAllPhase;
+  const replaceMix = selected ? onSelectedAllMix ?? onAllMix : onAllMix;
+  const replaceOut = selected ? onSelectedAllOut ?? onAllOut : onAllOut;
+  const showReplace = layout === "groups";
+  const missingDisabled = !actionsReady || missingN === 0;
+  const replaceDisabled = !actionsReady || replaceN === 0;
+
+  const missingButtons = (
+    <>
+      <CompactPass
+        primary
+        disabled={missingDisabled}
+        label={
+          selected && missingN
+            ? t("library.stick.selectedPhaseShort", { count: missingN })
+            : t("library.stick.missingPhaseShort")
+        }
+        count={missingN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedMissingPhaseHint", { count: missingN })
+            : t("library.stick.magicMissingPhaseHint", { count: missingN })
+        }
+        onClick={missingPhase}
+      />
+      <CompactPass
+        disabled={missingDisabled}
+        label={
+          selected && missingN
+            ? t("library.stick.selectedMixShort", { count: missingN })
+            : t("library.stick.missingMixShort")
+        }
+        count={missingN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedMissingMixHint", { count: missingN })
+            : t("library.stick.magicMissingMixHint", { count: missingN })
+        }
+        onClick={missingMix}
+      />
+      <CompactPass
+        disabled={missingDisabled}
+        label={
+          selected && missingN
+            ? t("library.stick.selectedOutShort", { count: missingN })
+            : t("library.stick.missingOutShort")
+        }
+        count={missingN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedMissingOutHint", { count: missingN })
+            : t("library.stick.magicMissingOutHint", { count: missingN })
+        }
+        onClick={missingOut}
+      />
+    </>
+  );
+
+  const replaceButtons = (
+    <>
+      <CompactPass
+        disabled={replaceDisabled}
+        label={
+          selected
+            ? t("library.stick.selectedPhaseShort", { count: replaceN })
+            : t("library.stick.missingPhaseShort")
+        }
+        count={replaceN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedAllPhaseHint", { count: replaceN })
+            : t("library.stick.magicAllPhaseHint", { count: replaceN })
+        }
+        onClick={replacePhase}
+      />
+      <CompactPass
+        disabled={replaceDisabled}
+        label={
+          selected
+            ? t("library.stick.selectedMixShort", { count: replaceN })
+            : t("library.stick.missingMixShort")
+        }
+        count={replaceN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedAllMixHint", { count: replaceN })
+            : t("library.stick.magicAllMixHint", { count: replaceN })
+        }
+        onClick={replaceMix}
+      />
+      <CompactPass
+        disabled={replaceDisabled}
+        label={
+          selected
+            ? t("library.stick.selectedOutShort", { count: replaceN })
+            : t("library.stick.missingOutShort")
+        }
+        count={replaceN}
+        showCount={!selected}
+        tip={
+          selected
+            ? t("library.stick.magicSelectedAllOutHint", { count: replaceN })
+            : t("library.stick.magicAllOutHint", { count: replaceN })
+        }
+        onClick={replaceOut}
+      />
+    </>
+  );
 
   return (
     <div className="playlist-magic" aria-label={ariaLabel ?? t("library.stick.magic")}>
@@ -138,27 +313,21 @@ export function MagicCuePlaylistMenu({
       ) : gate === "files" ? (
         <p className="menu-prereq">{t("library.stick.magicNoFile")}</p>
       ) : (
-        <div className="playlist-actions">
-          <button
-            type="button"
-            className="btn primary compact"
-            disabled={!actionsReady || missingCount === 0}
-            title={t("library.stick.magicMissingMixHint", { count: missingCount })}
-            onClick={onMissingMix}
-          >
-            {t("library.stick.missingMixShort")}
-            {missingCount ? ` · ${missingCount}` : ""}
-          </button>
-          <button
-            type="button"
-            className="btn compact"
-            disabled={!actionsReady || missingCount === 0}
-            title={t("library.stick.magicMissingOutHint", { count: missingCount })}
-            onClick={onMissingOut}
-          >
-            {t("library.stick.missingOutShort")}
-            {missingCount ? ` · ${missingCount}` : ""}
-          </button>
+        <div className="playlist-magic-groups">
+          <div className="playlist-magic-group">
+            <span className="playlist-magic-kicker">
+              {selected ? t("library.stick.magicGroupSelected") : t("library.stick.magicGroupMissing")}
+            </span>
+            <div className="playlist-actions">{missingButtons}</div>
+          </div>
+          {showReplace ? (
+            <div className="playlist-magic-group">
+              <span className="playlist-magic-kicker">
+                {selected ? t("library.stick.magicGroupSelectedAll") : t("library.stick.magicGroupAll")}
+              </span>
+              <div className="playlist-actions">{replaceButtons}</div>
+            </div>
+          ) : null}
           <Menu
             className="playlist-more"
             label="···"
@@ -166,11 +335,41 @@ export function MagicCuePlaylistMenu({
             disabled={locked}
           >
             <p className="menu-tip">{title}</p>
+            {onRead ? (
+              <MenuItem
+                title={t("library.stick.magicRead")}
+                hint={t("library.stick.magicReadHint", { count: fileCount })}
+                disabled={fileCount === 0 || gate === "loading"}
+                onClick={onRead}
+              />
+            ) : null}
+            {selected ? (
+              <>
+                <MenuItem
+                  title={t("library.stick.magicSelectedAllPhase")}
+                  hint={t("library.stick.magicSelectedAllPhaseHint", { count: selectedCount })}
+                  disabled={!actionsReady || selectedCount === 0}
+                  onClick={onSelectedAllPhase ?? onAllPhase}
+                />
+                <MenuItem
+                  title={t("library.stick.magicSelectedAllMix")}
+                  hint={t("library.stick.magicSelectedAllMixHint", { count: selectedCount })}
+                  disabled={!actionsReady || selectedCount === 0}
+                  onClick={onSelectedAllMix ?? onAllMix}
+                />
+                <MenuItem
+                  title={t("library.stick.magicSelectedAllOut")}
+                  hint={t("library.stick.magicSelectedAllOutHint", { count: selectedCount })}
+                  disabled={!actionsReady || selectedCount === 0}
+                  onClick={onSelectedAllOut ?? onAllOut}
+                />
+              </>
+            ) : null}
             <MenuItem
-              title={t("library.stick.magicRead")}
-              hint={t("library.stick.magicReadHint", { count: fileCount })}
-              disabled={fileCount === 0 || gate === "loading"}
-              onClick={onRead}
+              title={t("library.stick.magicAllPhase")}
+              hint={t("library.stick.magicAllPhaseHint", { count: fileCount })}
+              disabled={!actionsReady || fileCount === 0}
+              onClick={onAllPhase}
             />
             <MenuItem
               title={t("library.stick.magicAllMix")}

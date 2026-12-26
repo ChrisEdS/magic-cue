@@ -65,6 +65,32 @@ test("learn from a playlist copies the most common pad-to-section pattern", () =
   assert.ok(named[0]?.name);
 });
 
+test("the Phase preset lands A start, B mix-in, C drop, D outro", () => {
+  const beats = beatsFromBpm(120, 32_000);
+  const cues = magicCues(song, beats, true, { id: "phase" });
+  assert.equal(cues.find((cue) => cue.slot === 0)?.timeMs, 0);
+  assert.equal(cues.find((cue) => cue.slot === 0)?.label, "start");
+  assert.equal(cues.find((cue) => cue.slot === 1)?.timeMs, 8000);
+  assert.equal(cues.find((cue) => cue.slot === 1)?.label, "entry");
+  assert.equal(cues.find((cue) => cue.slot === 2)?.timeMs, 16_000);
+  assert.equal(cues.find((cue) => cue.slot === 2)?.label, "drop");
+  assert.equal(cues.find((cue) => cue.slot === 3)?.label, "outro");
+  assert.ok(cues.every((cue) => cue.slot <= 3));
+});
+
+test("Phase falls back to the build when there is no drop", () => {
+  const noDrop = [
+    phrase("intro", 0, 8000),
+    phrase("verse1", 8000, 16_000),
+    phrase("up1", 16_000, 24_000),
+    phrase("outro", 24_000, 32_000),
+  ];
+  const cues = magicCues(noDrop, beatsFromBpm(120, 32_000), true, { id: "phase" });
+  assert.equal(cues.find((cue) => cue.slot === 1)?.timeMs, 8000);
+  assert.equal(cues.find((cue) => cue.slot === 2)?.label, "build");
+  assert.equal(cues.find((cue) => cue.slot === 2)?.timeMs, 16_000);
+});
+
 test("missing phrases yield no Magic Cues", () => {
   const beats = beatsFromBpm(120, 8000);
   assert.deepEqual(magicCues(null, beats, true, { id: "mix", pass: "play" }), []);

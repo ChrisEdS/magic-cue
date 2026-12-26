@@ -72,18 +72,67 @@ export function zoomWindow(start: number, span: number, anchor: number, nextSpan
   return Math.min(Math.max(minStart, next), limit);
 }
 
+export type WaveWindow = { start: number; span: number };
+
+/** Visible window as a 0–1 fraction of the track, with optional lead before 0. */
 export function zoomAround(
   start: number,
   zoom: number,
   anchor: number,
   nextZoom: number,
+  pad = 0,
 ): { start: number; zoom: number } {
   const clamped = Math.min(WAVE_ZOOM_MAX, Math.max(WAVE_ZOOM_MIN, nextZoom));
-  const span = 1 / Math.max(WAVE_ZOOM_MIN, zoom);
-  const time = start + Math.min(1, Math.max(0, anchor)) * span;
+  const current = waveformWindow(zoom, start, pad);
+  const hold = Math.min(1, Math.max(0, anchor));
+  const time = current.start + hold * current.span;
+  if (clamped <= WAVE_ZOOM_MIN) {
+    const full = waveformWindow(WAVE_ZOOM_MIN, 0, pad);
+    return { start: full.start, zoom: clamped };
+  }
   const nextSpan = 1 / clamped;
-  const nextStart = Math.min(Math.max(0, time - Math.min(1, Math.max(0, anchor)) * nextSpan), 1 - nextSpan);
-  return { start: nextStart, zoom: clamped };
+  return { start: waveformWindow(clamped, time - hold * nextSpan, pad).start, zoom: clamped };
+}
+
+export function fractionOfTime(timeSec: number, durationSec: number): number {
+  if (!(durationSec > 0) || !Number.isFinite(timeSec)) return 0;
+  return timeSec / durationSec;
+}
+
+export function timeFromFraction(frac: number, durationSec: number): number {
+  if (!(durationSec > 0) || !Number.isFinite(frac)) return 0;
+  return frac * durationSec;
+}
+
+export function windowRatio(frac: number, win: WaveWindow): number {
+  if (!(win.span > 0)) return 0;
+  return (frac - win.start) / win.span;
+}
+
+export function fractionFromRatio(ratio: number, win: WaveWindow): number {
+  return win.start + ratio * win.span;
+}
+
+function pct(ratio: number): string {
+  return `${Math.round(ratio * 1e6) / 1e4}%`;
+}
+
+export function boxInWindow(
+  startFrac: number,
+  endFrac: number,
+  win: WaveWindow,
+): { left: string; width: string } | null {
+  if (!(win.span > 0)) return null;
+  const left = Math.max(0, windowRatio(startFrac, win));
+  const right = Math.min(1, windowRatio(endFrac, win));
+  if (!(right > left)) return null;
+  return { left: pct(left), width: pct(Math.max(0.004, right - left)) };
+}
+
+/** Keep the playhead near `bias` in the zoomed window. */
+export function followWindow(playFrac: number, zoom: number, pad: number, bias = 0.35): number {
+  const win = waveformWindow(zoom, playFrac - (1 / Math.max(WAVE_ZOOM_MIN, zoom)) * bias, pad);
+  return win.start;
 }
 
 export type WaveformPeaks = {

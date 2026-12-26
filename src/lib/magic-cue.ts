@@ -26,8 +26,10 @@ export type MagicRule = {
   loopBars?: number;
 };
 
+export type MagicPresetId = "mix" | "out" | "phase" | "custom";
+
 export type MagicPreset = {
-  id: "mix" | "out" | "custom";
+  id: MagicPresetId;
   pass?: StructurePass;
   rules?: readonly MagicRule[];
 };
@@ -45,6 +47,7 @@ export type MagicCue = {
 export const MAGIC_PRESETS: readonly MagicPreset[] = [
   { id: "mix", pass: "play" },
   { id: "out", pass: "skip" },
+  { id: "phase" },
 ];
 
 const LABEL_KEY: Record<MagicLabel, MessageKey> = {
@@ -123,6 +126,34 @@ function fromStructure(
   });
 }
 
+/** Club map on A–D: start, mix-in, drop (or build), outro. */
+function fromPhase(
+  phrases: readonly AnlzPhrase[],
+  beats: readonly AnlzBeat[],
+  quantize: boolean,
+  offsetBars: number,
+): MagicCue[] {
+  const mix = structureCues(phrases, beats, quantize, "play");
+  const start = mix.find((cue) => cue.label === "start");
+  const entry = mix.find((cue) => cue.label === "entry");
+  const drop = mix.find((cue) => cue.label === "drop") ?? mix.find((cue) => cue.label === "build");
+  const outro = mix.find((cue) => cue.label === "outro");
+  const picks: { slot: number; timeMs: number; label: MagicLabel }[] = [];
+  if (start) picks.push({ slot: 0, timeMs: start.timeMs, label: "start" });
+  if (entry) picks.push({ slot: 1, timeMs: entry.timeMs, label: "entry" });
+  if (drop) picks.push({ slot: 2, timeMs: drop.timeMs, label: drop.label === "build" ? "build" : "drop" });
+  if (outro) picks.push({ slot: 3, timeMs: outro.timeMs, label: "outro" });
+  const used = new Set<number>();
+  const cues: MagicCue[] = [];
+  for (const pick of picks) {
+    const timeMs = snapCueTime(offsetTimeMs(pick.timeMs, offsetBars, beats), beats, quantize);
+    if (used.has(timeMs)) continue;
+    used.add(timeMs);
+    cues.push({ slot: pick.slot, timeMs, label: pick.label, offsetBars });
+  }
+  return cues.sort((left, right) => left.slot - right.slot);
+}
+
 function resolveRule(
   rule: MagicRule,
   phrases: readonly AnlzPhrase[],
@@ -189,6 +220,7 @@ export function magicCues(
 ): MagicCue[] {
   if (!phrases?.length || !beats?.length) return [];
   if (preset.rules?.length) return fromRules(phrases, beats, quantize, preset.rules, offsetBars);
+  if (preset.id === "phase") return fromPhase(phrases, beats, quantize, offsetBars);
   return fromStructure(phrases, beats, quantize, preset.pass ?? "play", offsetBars);
 }
 

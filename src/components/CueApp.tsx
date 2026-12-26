@@ -12,18 +12,20 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
+  libraryMagicTrackGroups,
   preserveKnownCues,
   readPlaylistCueCoverage,
   scanPlaylistMagic,
   stickCueCoverage,
   stickPlaylistMagicIo,
   stickTracksForMagic,
+  tracksForMagicSelection,
   tracksForPlaylistMagicWrite,
+  uniqueStickTracksFromSets,
   unreadStickTracksForCues,
   writePlaylistMagic,
   type CueScan,
   type PlaylistMagicPass,
-  type PlaylistMagicWrite,
 } from "@/lib/playlist-magic-cues";
 import type { RekordboxStickSet, StickTrack } from "@/lib/rekordbox-stick";
 import { ensureStickWriteAccess } from "@/lib/stick-access";
@@ -60,6 +62,15 @@ import { useLiveWorkQueue } from "@/lib/work-queue-react";
 type KindFilter = "all" | "playlist" | "history";
 type CoverageFilter = "all" | "missing" | "complete";
 type ConfirmKind = "all" | "eject" | "repair";
+type MagicConfirmScope = "playlist" | "library" | "selected";
+type MagicConfirm = {
+  pass: PlaylistMagicPass;
+  scope: MagicConfirmScope;
+  set?: RekordboxStickSet;
+  count: number;
+  playlists?: number;
+  trackIds?: string[];
+};
 
 function stickDisplayName(label: string | null, stick: PersistableDir | null, fallback: string) {
   const volume = stick ? desktopVolumeName(stick) : null;
@@ -91,9 +102,8 @@ export function CueApp() {
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
   const [openSetId, setOpenSetId] = useState<string | null>(null);
   const [openTrackId, setOpenTrackId] = useState<string | null>(null);
-  const [confirmAll, setConfirmAll] = useState<{ set: RekordboxStickSet; pass: PlaylistMagicPass } | null>(
-    null,
-  );
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [confirmAll, setConfirmAll] = useState<MagicConfirm | null>(null);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind | null>(null);
   const [stickBusy, setStickBusy] = useState(false);
   const hydrateGen = useRef(0);
@@ -125,6 +135,7 @@ export function CueApp() {
       setStatus(t("library.stick.reading"));
       setOpenSetId(null);
       setOpenTrackId(null);
+      setCheckedIds([]);
       try {
         if (!(await stickPermission(handle, "read", true))) {
           throw new Error(t("exports.stick.denied"));
@@ -234,6 +245,7 @@ export function CueApp() {
     setSets([]);
     setOpenSetId(null);
     setOpenTrackId(null);
+    setCheckedIds([]);
     setCueScan(null);
     setCuesReady(true);
     setReading(false);
@@ -332,11 +344,16 @@ export function CueApp() {
   }
 
   function magicStatus(
-    result: { written: readonly PlaylistMagicWrite[]; failed: number },
+    result: { written: { length: number }; failed: number },
     pass: PlaylistMagicPass,
     skippedExisting = 0,
   ) {
-    const passLabel = pass === "out" ? t("library.stick.magicOut") : t("library.stick.magicMix");
+    const passLabel =
+      pass === "out"
+        ? t("library.stick.magicOut")
+        : pass === "phase"
+          ? t("library.stick.magicPhase")
+          : t("library.stick.magicMix");
     if (!result.written.length) {
       setStatus(
         result.failed
@@ -363,17 +380,51 @@ export function CueApp() {
     );
   }
 
+  function magicWriteLabel(pass: PlaylistMagicPass, mode: "missing" | "all", selected = false) {
+    if (selected) {
+      if (mode === "missing") {
+        return pass === "phase"
+          ? t("library.stick.magicSelectedMissingPhase")
+          : pass === "out"
+            ? t("library.stick.magicSelectedMissingOut")
+            : t("library.stick.magicSelectedMissingMix");
+      }
+      return pass === "phase"
+        ? t("library.stick.magicSelectedAllPhase")
+        : pass === "out"
+          ? t("library.stick.magicSelectedAllOut")
+          : t("library.stick.magicSelectedAllMix");
+    }
+    if (mode === "missing") {
+      return pass === "phase"
+        ? t("library.stick.magicMissingPhase")
+        : pass === "out"
+          ? t("library.stick.magicMissingOut")
+          : t("library.stick.magicMissingMix");
+    }
+    return pass === "phase"
+      ? t("library.stick.magicAllPhase")
+      : pass === "out"
+        ? t("library.stick.magicAllOut")
+        : t("library.stick.magicAllMix");
+  }
+
   async function writePlaylistMagicMode(
     set: RekordboxStickSet,
     pass: PlaylistMagicPass,
     mode: "missing" | "all",
+    options?: { trackIds?: readonly string[] },
   ) {
-    const withPath = set.tracks.filter((track) => track.filePath.trim());
+    const selected = Boolean(options?.trackIds);
+    const source = options?.trackIds
+      ? tracksForMagicSelection(set.tracks, options.trackIds, "all")
+      : set.tracks;
+    const withPath = source.filter((track) => track.filePath.trim());
     const targets =
       mode === "missing" ? withPath.filter((track) => !hasKnownCues(track)) : withPath;
     const inputs = stickTracksForMagic(targets);
     if (!withPath.length) {
-      setStatus(t("library.stick.magicNoFile"));
+      setStatus(selected ? t("library.stick.magicNoneSelected") : t("library.stick.magicNoFile"));
       return;
     }
     if (!inputs.length) {
@@ -401,25 +452,119 @@ export function CueApp() {
           applyCuePresenceToStickSets(
             current,
             new Map(result.written.map((item) => [item.filePath, true])),
-            set.id,
           ),
         );
         magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0);
       },
       {
         operation: "magic-cues",
-        key: `magic:${mode}:${pass}:${set.id}`,
-        label:
-          mode === "missing"
-            ? pass === "out"
-              ? t("library.stick.magicMissingOut")
-              : t("library.stick.magicMissingMix")
-            : pass === "out"
-              ? t("library.stick.magicAllOut")
-              : t("library.stick.magicAllMix"),
+        key: selected
+          ? `magic:selected:${mode}:${pass}:${set.id}`
+          : `magic:${mode}:${pass}:${set.id}`,
+        label: magicWriteLabel(pass, mode, selected),
         target: set.name,
       },
     );
+  }
+
+  async function writeLibraryMagicMode(pass: PlaylistMagicPass, mode: "missing" | "all") {
+    const unique = uniqueStickTracksFromSets(visible);
+    const groups = libraryMagicTrackGroups(visible, mode);
+    if (!unique.length) {
+      setStatus(t("library.stick.magicNoFileLibrary"));
+      return;
+    }
+    if (!groups.length) {
+      setStatus(
+        mode === "missing" ? t("library.stick.magicNoneMissingLibrary") : t("library.stick.magicNone"),
+      );
+      return;
+    }
+    const root = await playlistRoot(true);
+    if (!root) return;
+    const io = stickPlaylistMagicIo(root, {
+      yieldEach: yieldToUi,
+      isCancelled: isRunningWorkCancelled,
+    });
+    let written = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const group of groups) {
+      await enqueueWork(
+        async () => {
+          const scan = await scanPlaylistMagic(group.tracks, io);
+          const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
+          if (!ready.length) {
+            skipped += mode === "missing" ? scan.existingCount : 0;
+            return;
+          }
+          const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+          written += result.written.length;
+          failed += result.failed;
+          if (mode === "missing") skipped += scan.existingCount;
+          setSets((current) =>
+            applyCuePresenceToStickSets(
+              current,
+              new Map(result.written.map((item) => [item.filePath, true])),
+            ),
+          );
+        },
+        {
+          operation: "magic-cues",
+          key: `magic:${mode}:${pass}:${group.set.id}`,
+          label: magicWriteLabel(pass, mode),
+          target: group.set.name,
+        },
+      );
+    }
+    magicStatus({ written: { length: written }, failed }, pass, skipped);
+  }
+
+  function magicConfirmTitle(confirm: MagicConfirm) {
+    if (confirm.scope === "library") return t("library.stick.confirmLibraryTitle");
+    if (confirm.scope === "selected") return t("library.stick.confirmSelectedTitle");
+    return confirm.pass === "phase"
+      ? t("library.stick.confirmAllTitlePhase")
+      : t("library.stick.confirmAllTitle");
+  }
+
+  function magicConfirmBody(confirm: MagicConfirm) {
+    const count = confirm.count;
+    const playlists = confirm.playlists ?? 0;
+    if (confirm.scope === "library") {
+      return confirm.pass === "phase"
+        ? t("library.stick.confirmLibraryPhase", { count, playlists })
+        : confirm.pass === "out"
+          ? t("library.stick.confirmLibraryOut", { count, playlists })
+          : t("library.stick.confirmLibraryMix", { count, playlists });
+    }
+    if (confirm.scope === "selected") {
+      return confirm.pass === "phase"
+        ? t("library.stick.confirmSelectedPhase", { count })
+        : confirm.pass === "out"
+          ? t("library.stick.confirmSelectedOut", { count })
+          : t("library.stick.confirmSelectedMix", { count });
+    }
+    return confirm.pass === "phase"
+      ? t("library.stick.confirmAllPhase", { count })
+      : confirm.pass === "out"
+        ? t("library.stick.confirmAllOut", { count })
+        : t("library.stick.confirmAllMix", { count });
+  }
+
+  function runMagicConfirm(confirm: MagicConfirm) {
+    if (confirm.scope === "library") {
+      void writeLibraryMagicMode(confirm.pass, "all");
+      return;
+    }
+    if (!confirm.set) return;
+    if (confirm.scope === "selected") {
+      void writePlaylistMagicMode(confirm.set, confirm.pass, "all", {
+        trackIds: confirm.trackIds ?? [],
+      });
+      return;
+    }
+    void writePlaylistMagicMode(confirm.set, confirm.pass, "all");
   }
 
   const overall = useMemo(() => {
@@ -433,9 +578,9 @@ export function CueApp() {
     return { known, total };
   }, [sets]);
 
-  const visible = useMemo(() => {
+  const { visible, libraryMagic } = useMemo(() => {
     const query = filter.trim().toLowerCase();
-    return sets.filter((set) => {
+    const next = sets.filter((set) => {
       if (kind !== "all" && set.kind !== kind) return false;
       if (coverageFilter !== "all") {
         const coverage = stickCueCoverage(set.tracks);
@@ -446,6 +591,15 @@ export function CueApp() {
       if (!query) return true;
       return set.name.toLowerCase().includes(query) || set.path.toLowerCase().includes(query);
     });
+    const tracks = uniqueStickTracksFromSets(next);
+    return {
+      visible: next,
+      libraryMagic: {
+        playlists: next.length,
+        fileCount: tracks.length,
+        missingCount: tracks.filter((track) => !hasKnownCues(track)).length,
+      },
+    };
   }, [coverageFilter, filter, kind, sets]);
 
   const openSet = useMemo(
@@ -456,6 +610,20 @@ export function CueApp() {
     () => (openSet && openTrackId ? (openSet.tracks.find((track) => track.id === openTrackId) ?? null) : null),
     [openSet, openTrackId],
   );
+  const selectedFileCount = openSet
+    ? tracksForMagicSelection(openSet.tracks, checkedIds, "all").length
+    : 0;
+  const selectedMissingCount = openSet
+    ? tracksForMagicSelection(openSet.tracks, checkedIds, "missing").length
+    : 0;
+  const openMagicJob = openSet ? magicJobForPlaylist(workQueue.jobs, openSet.id) : undefined;
+  const openCueScan = openSet && cueScan && cueScan.setId === openSet.id ? cueScan : null;
+  const openFileCount = openSet
+    ? openSet.tracks.filter((track) => track.filePath.trim()).length
+    : 0;
+  const openMissingCount = openSet
+    ? openSet.tracks.filter((track) => track.filePath.trim() && !hasKnownCues(track)).length
+    : 0;
 
   useEffect(() => {
     if (!openSet || !stick || desktopVolumeName(stick)) return;
@@ -477,7 +645,14 @@ export function CueApp() {
   const coverageLabel =
     overall.total > 0 && overall.known > 0 && coveragePct === 0 ? "<1%" : `${coveragePct}%`;
 
+  function closePlaylist() {
+    setOpenSetId(null);
+    setOpenTrackId(null);
+    setCheckedIds([]);
+  }
+
   function openPlaylist(set: RekordboxStickSet) {
+    setCheckedIds([]);
     setOpenSetId(set.id);
     setOpenTrackId(firstPlayable(set)?.id ?? null);
   }
@@ -503,10 +678,11 @@ export function CueApp() {
         filterRef.current?.focus();
       }
       if (event.key === "Escape" && !confirmAll && !confirmKind) {
-        if (openSet) {
-          setOpenSetId(null);
-          setOpenTrackId(null);
+        if (checkedIds.length) {
+          setCheckedIds([]);
+          return;
         }
+        if (openSet) closePlaylist();
       }
       if (!typing && openSet && (event.key === "ArrowDown" || event.key === "j")) {
         event.preventDefault();
@@ -525,54 +701,56 @@ export function CueApp() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <BrandMark size={40} title={t("app.logoAlt")} />
+          <BrandMark size={28} title={t("app.logoAlt")} />
           <div className="brand-copy">
             <h1>{t("app.title")}</h1>
             <p>{t("app.tagline")}</p>
           </div>
         </div>
-        <div className="topbar-end">
-          {stickReady ? (
-            <div className="stick-chip">
-              <span className="stick-dot" aria-hidden="true" />
-              <div>
-                <strong>{displayName}</strong>
-                <p>
-                  {t("library.stick.playlistsLoaded", { count: sets.length })}
-                  {overall.total
-                    ? ` · ${t("library.stick.coverage", { known: overall.known, total: overall.total })}`
-                    : ""}
-                </p>
-              </div>
-              <div className="stick-chip-actions">
-                {volumeName ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={stickBusy || reading}
-                      onClick={() => setConfirmKind("repair")}
-                    >
-                      {t("library.stick.repair")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={stickBusy || reading}
-                      onClick={() => setConfirmKind("eject")}
-                    >
-                      {t("library.stick.eject")}
-                    </button>
-                  </>
-                ) : null}
-                {canPickFolder ? (
-                  <button type="button" className="btn" disabled={reading || stickBusy} onClick={() => void chooseFolder()}>
-                    {t("library.stick.change")}
-                  </button>
-                ) : null}
-              </div>
+        {stickReady ? (
+          <div className="stick-chip">
+            <span className="stick-dot" aria-hidden="true" />
+            <div>
+              <strong>{displayName}</strong>
+              <p>
+                {t("library.stick.playlistsLoaded", { count: sets.length })}
+                {overall.total
+                  ? ` · ${t("library.stick.coverage", { known: overall.known, total: overall.total })}`
+                  : ""}
+              </p>
             </div>
-          ) : null}
+            <div className="stick-chip-actions">
+              {volumeName ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={stickBusy || reading}
+                    onClick={() => setConfirmKind("repair")}
+                  >
+                    {t("library.stick.repair")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={stickBusy || reading}
+                    onClick={() => setConfirmKind("eject")}
+                  >
+                    {t("library.stick.eject")}
+                  </button>
+                </>
+              ) : null}
+              {canPickFolder ? (
+                <button type="button" className="btn" disabled={reading || stickBusy} onClick={() => void chooseFolder()}>
+                  {t("library.stick.change")}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <p className="topbar-status">{t("library.stick.heroKicker")}</p>
+        )}
+        <div className="topbar-end">
           <div className="lang-switch" role="group" aria-label={t("app.lang.aria")}>
             <button type="button" aria-pressed={lang === "de"} onClick={() => setLang("de")}>
               {t("app.lang.de")}
@@ -588,12 +766,9 @@ export function CueApp() {
         {!stickReady ? (
           <section className="hero">
             <div className="hero-brand">
-              <BrandMark size={64} />
-              <div>
-                <p className="volume-kicker">{t("library.stick.heroKicker")}</p>
-                <h2>{t("library.stick.onboardTitle")}</h2>
-                <p>{t("library.stick.onboardPioneer")}</p>
-              </div>
+              <p className="volume-kicker">{t("library.stick.heroKicker")}</p>
+              <h2>{t("library.stick.onboardTitle")}</h2>
+              <p>{t("library.stick.onboardPioneer")}</p>
             </div>
             <ol className="hero-steps">
               <li>
@@ -697,11 +872,97 @@ export function CueApp() {
             <PlaylistTracks
               set={openSet}
               selectedId={openTrackId}
+              checkedIds={checkedIds}
               onSelect={selectTrack}
-              onBack={() => {
-                setOpenSetId(null);
-                setOpenTrackId(null);
-              }}
+              onCheckedIdsChange={setCheckedIds}
+              onBack={closePlaylist}
+              batch={
+                <MagicCuePlaylistMenu
+                  layout="groups"
+                  ariaLabel={`${t("library.stick.magicAria", { name: openSet.name })}. ${t("library.stick.magicCoverageAria", { known: stickCueCoverage(openSet.tracks).known, total: stickCueCoverage(openSet.tracks).total })}`}
+                  moreAria={t("library.stick.moreAria", { name: openSet.name })}
+                  busy={Boolean(openMagicJob)}
+                  busyHint={
+                    openMagicJob
+                      ? openMagicJob.status === "running"
+                        ? t("library.stick.magicBusyNamed", { name: openSet.name })
+                        : t("library.stick.magicQueueWaiting", { position: openMagicJob.position })
+                      : undefined
+                  }
+                  stickReady={stickReady}
+                  cuesReady={cuesReady && !openCueScan}
+                  cuesProgress={openCueScan ?? (cuesReady ? null : cueScan)}
+                  fileCount={openFileCount}
+                  missingCount={openMissingCount}
+                  selectedCount={selectedFileCount}
+                  selectedMissingCount={selectedMissingCount}
+                  onChooseStick={() => void chooseFolder()}
+                  onRead={() => void readPlaylistCues(openSet)}
+                  onMissingPhase={() => void writePlaylistMagicMode(openSet, "phase", "missing")}
+                  onMissingMix={() => void writePlaylistMagicMode(openSet, "mix", "missing")}
+                  onMissingOut={() => void writePlaylistMagicMode(openSet, "out", "missing")}
+                  onAllPhase={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "phase",
+                      scope: "playlist",
+                      count: openFileCount,
+                    })
+                  }
+                  onAllMix={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "mix",
+                      scope: "playlist",
+                      count: openFileCount,
+                    })
+                  }
+                  onAllOut={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "out",
+                      scope: "playlist",
+                      count: openFileCount,
+                    })
+                  }
+                  onSelectedMissingPhase={() =>
+                    void writePlaylistMagicMode(openSet, "phase", "missing", { trackIds: checkedIds })
+                  }
+                  onSelectedMissingMix={() =>
+                    void writePlaylistMagicMode(openSet, "mix", "missing", { trackIds: checkedIds })
+                  }
+                  onSelectedMissingOut={() =>
+                    void writePlaylistMagicMode(openSet, "out", "missing", { trackIds: checkedIds })
+                  }
+                  onSelectedAllPhase={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "phase",
+                      scope: "selected",
+                      count: selectedFileCount,
+                      trackIds: checkedIds,
+                    })
+                  }
+                  onSelectedAllMix={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "mix",
+                      scope: "selected",
+                      count: selectedFileCount,
+                      trackIds: checkedIds,
+                    })
+                  }
+                  onSelectedAllOut={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "out",
+                      scope: "selected",
+                      count: selectedFileCount,
+                      trackIds: checkedIds,
+                    })
+                  }
+                />
+              }
             />
             {openTrack ? (
               <CueDeck
@@ -790,6 +1051,60 @@ export function CueApp() {
                 ))}
               </div>
             </div>
+            {visible.length ? (
+              <div className="library-magic">
+                <div className="library-magic-copy">
+                  <strong>{t("library.stick.magicLibrary")}</strong>
+                  <p>
+                    {t("library.stick.magicLibraryHint", {
+                      playlists: libraryMagic.playlists,
+                      tracks: libraryMagic.fileCount,
+                      missing: libraryMagic.missingCount,
+                    })}
+                  </p>
+                </div>
+                <MagicCuePlaylistMenu
+                  layout="groups"
+                  ariaLabel={t("library.stick.magicLibraryAria")}
+                  moreAria={t("library.stick.magicLibraryMoreAria")}
+                  busy={workQueue.magicPlaylistJobs.length > 0}
+                  busyHint={t("library.stick.magicLibraryBusy")}
+                  stickReady={stickReady}
+                  cuesReady={cuesReady}
+                  cuesProgress={cuesReady ? null : cueScan}
+                  fileCount={libraryMagic.fileCount}
+                  missingCount={libraryMagic.missingCount}
+                  onChooseStick={() => void chooseFolder()}
+                  onMissingPhase={() => void writeLibraryMagicMode("phase", "missing")}
+                  onMissingMix={() => void writeLibraryMagicMode("mix", "missing")}
+                  onMissingOut={() => void writeLibraryMagicMode("out", "missing")}
+                  onAllPhase={() =>
+                    setConfirmAll({
+                      pass: "phase",
+                      scope: "library",
+                      count: libraryMagic.fileCount,
+                      playlists: libraryMagic.playlists,
+                    })
+                  }
+                  onAllMix={() =>
+                    setConfirmAll({
+                      pass: "mix",
+                      scope: "library",
+                      count: libraryMagic.fileCount,
+                      playlists: libraryMagic.playlists,
+                    })
+                  }
+                  onAllOut={() =>
+                    setConfirmAll({
+                      pass: "out",
+                      scope: "library",
+                      count: libraryMagic.fileCount,
+                      playlists: libraryMagic.playlists,
+                    })
+                  }
+                />
+              </div>
+            ) : null}
             {visible.length === 0 ? <p className="empty-copy">{t("library.stick.filterNone")}</p> : null}
             <ul className="playlist-list">
               {visible.map((set) => {
@@ -848,10 +1163,18 @@ export function CueApp() {
                       missingCount={missingCount}
                       onChooseStick={() => void chooseFolder()}
                       onRead={() => void readPlaylistCues(set)}
+                      onMissingPhase={() => void writePlaylistMagicMode(set, "phase", "missing")}
                       onMissingMix={() => void writePlaylistMagicMode(set, "mix", "missing")}
                       onMissingOut={() => void writePlaylistMagicMode(set, "out", "missing")}
-                      onAllMix={() => setConfirmAll({ set, pass: "mix" })}
-                      onAllOut={() => setConfirmAll({ set, pass: "out" })}
+                      onAllPhase={() =>
+                        setConfirmAll({ set, pass: "phase", scope: "playlist", count: fileCount })
+                      }
+                      onAllMix={() =>
+                        setConfirmAll({ set, pass: "mix", scope: "playlist", count: fileCount })
+                      }
+                      onAllOut={() =>
+                        setConfirmAll({ set, pass: "out", scope: "playlist", count: fileCount })
+                      }
                     />
                   </li>
                 );
@@ -888,7 +1211,7 @@ export function CueApp() {
 
       {confirmAll ? (
         <AppDialog
-          title={t("library.stick.confirmAllTitle")}
+          title={magicConfirmTitle(confirmAll)}
           onClose={() => setConfirmAll(null)}
           actions={
             <>
@@ -901,7 +1224,7 @@ export function CueApp() {
                 onClick={() => {
                   const next = confirmAll;
                   setConfirmAll(null);
-                  void writePlaylistMagicMode(next.set, next.pass, "all");
+                  runMagicConfirm(next);
                 }}
               >
                 {t("library.stick.confirmAll")}
@@ -909,15 +1232,7 @@ export function CueApp() {
             </>
           }
         >
-          <p>
-            {confirmAll.pass === "out"
-              ? t("library.stick.confirmAllOut", {
-                  count: confirmAll.set.tracks.filter((track) => track.filePath.trim()).length,
-                })
-              : t("library.stick.confirmAllMix", {
-                  count: confirmAll.set.tracks.filter((track) => track.filePath.trim()).length,
-                })}
-          </p>
+          <p>{magicConfirmBody(confirmAll)}</p>
         </AppDialog>
       ) : null}
 
