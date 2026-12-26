@@ -48,13 +48,16 @@ Dann [http://127.0.0.1:4328](http://127.0.0.1:4328). Produktion lokal: `npm run 
 
 Die Release-Assets sind der Desktop-Client: Electron-Hülle um denselben lokalen Server (Port 4328), damit Pioneer-Volumes, Auswerfen und Reparieren ohne Browser-Ordnerdialog gehen.
 
-macOS (dieser Rechner, Apple Silicon): `MagicCue-<version>-mac-arm64.dmg` und `.zip` von [Releases](https://github.com/ChrisEdS/magic-cue/releases).
+macOS (Apple Silicon): am einfachsten `MagicCue-<version>-mac-arm64.zip` von [Releases](https://github.com/ChrisEdS/magic-cue/releases) — entpacken und `Magic Cue.app` nach `/Applications` kopieren. Prefer the ZIP: unzip, then copy the app to Applications. Die `.dmg` ist dasselbe: **zuerst nach Programme kopieren**, nicht von der Disk-Image starten.
 
-Ohne Apple-Notarisierung nach dem Entpacken:
+Ohne Developer ID und ohne Notarisierung. Nach einem Chrome-/GitHub-Download kann Gatekeeper die App als beschädigt blockieren (vor allem direkt von der DMG). Dann, nachdem die App in Programme liegt:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Magic Cue.app"
+xattr -cr "/Applications/Magic Cue.app"
+codesign --force --deep --sign - "/Applications/Magic Cue.app"
 ```
+
+`xattr` auf der nur-lesbaren DMG schlägt fehl. Do not run those commands on the app while it is still on the disk image.
 
 Windows-Installer und Linux-AppImage entstehen auf dem jeweiligen System:
 

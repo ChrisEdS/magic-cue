@@ -1,7 +1,7 @@
 {
   "name": "magic-cue-desktop",
   "productName": "Magic Cue",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Local Magic Cue desktop client for rekordbox USB sticks",
   "author": "Christian Scherm",
@@ -11,7 +11,7 @@
   "scripts": {
     "prepare:server": "node scripts/prepare.mjs",
     "start": "node scripts/prepare.mjs && electron .",
-    "dist": "node scripts/prepare.mjs && electron-builder --publish never"
+    "dist": "node scripts/prepare.mjs && node scripts/dist.mjs"
   },
   "devDependencies": {
     "electron": "^39.2.7",
@@ -25,6 +25,8 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "afterPack": "scripts/sign-app.mjs",
+    "afterSign": "scripts/sign-app.mjs",
     "files": [
       "electron/**/*",
       "package.json"
@@ -47,12 +49,41 @@
       "category": "public.app-category.music",
       "icon": "build/icon.png",
       "target": [
-        "dmg",
-        "zip"
+        "zip",
+        "dmg"
       ],
+      "identity": null,
       "darkModeSupport": false,
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "notarize": false
+    },
+    "dmg": {
+      "sign": false,
+      "title": "${productName} ${version}",
+      "contents": [
+        {
+          "x": 160,
+          "y": 170
+        },
+        {
+          "x": 400,
+          "y": 170,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 280,
+          "y": 360,
+          "type": "file",
+          "path": "build/how-to-open.txt",
+          "name": "How to open.txt"
+        }
+      ],
+      "window": {
+        "width": 560,
+        "height": 480
+      }
     },
     "win": {
       "icon": "build/icon.png",

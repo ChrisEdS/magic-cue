@@ -1,0 +1,18 @@
+Magic Cue (unsigned / unsigniert)
+
+1. Drag “Magic Cue.app” into Applications.
+   Zuerst nach Programme kopieren — nicht von diesem Image starten.
+
+2. Prefer the ZIP from GitHub if this DMG still fails:
+   unzip, then copy Magic Cue.app to /Applications.
+
+3. If macOS says the app is damaged or can’t be opened:
+
+   xattr -cr "/Applications/Magic Cue.app"
+   codesign --force --deep --sign - "/Applications/Magic Cue.app"
+
+Do not run xattr on the app while it is still on this read-only disk image.
+xattr auf der nur-lesbaren DMG schlägt fehl.
+
+This build is not notarized. There is no Apple Developer ID.
+Kein Developer ID, keine Notarisierung.
