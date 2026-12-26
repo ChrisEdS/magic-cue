@@ -89,6 +89,7 @@ function startServer() {
       NODE_ENV: "production",
       HOSTNAME: APP_HOST,
       PORT: String(PORT),
+      NODE_PATH: path.join(root, "node_modules"),
       MAGIC_CUE_DESKTOP: "1",
       MAGIC_CUE_VERSION: app.getVersion(),
     },

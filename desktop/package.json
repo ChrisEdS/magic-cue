@@ -1,7 +1,7 @@
 {
   "name": "magic-cue-desktop",
   "productName": "Magic Cue",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Local Magic Cue desktop client for rekordbox USB sticks",
   "author": "Christian Scherm",
@@ -25,12 +25,13 @@
       "output": "dist",
       "buildResources": "build"
     },
-    "afterPack": "scripts/sign-app.mjs",
+    "afterPack": "scripts/after-pack.mjs",
     "afterSign": "scripts/sign-app.mjs",
     "files": [
       "electron/**/*",
       "package.json"
     ],
+    "asar": true,
     "extraResources": [
       {
         "from": "bundle/app",
@@ -38,6 +39,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "bundle/app/node_modules",
+        "to": "app/node_modules"
       },
       {
         "from": "build/icon.png",

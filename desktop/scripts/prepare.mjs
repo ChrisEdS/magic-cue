@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,7 @@ const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const attempts = 3;
 for (let attempt = 1; attempt <= attempts; attempt += 1) {
   try {
-    execFileSync(npx, ["next", "build"], {
+    execFileSync(npx, ["next", "build", "--webpack"], {
       cwd: repoRoot,
       env: { ...process.env, MAGIC_CUE_STANDALONE: "1" },
       stdio: "inherit",
@@ -30,9 +30,23 @@ if (!existsSync(path.join(standalone, "server.js"))) {
   throw new Error(`Standalone server missing: ${standalone}`);
 }
 
+function isFinderDuplicate(name) {
+  return / \d+(\.[^.]+)?$/.test(name);
+}
+
+function rmFinderDuplicates(dir) {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (!isFinderDuplicate(name)) continue;
+    rmSync(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
+rmFinderDuplicates(standalone);
 rmSync(target, { recursive: true, force: true });
 mkdirSync(path.dirname(target), { recursive: true });
 cpSync(standalone, target, { recursive: true, dereference: true });
+rmFinderDuplicates(target);
 
 const nextPackage = path.join(target, "node_modules", "next", "package.json");
 if (!existsSync(nextPackage)) {

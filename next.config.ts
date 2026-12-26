@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
     agentUpgrade: "security",
   },
   outputFileTracingExcludes: {
-    "*": ["desktop/**", ".next-standalone/**", "**/*.test.ts"],
+    "*": ["desktop/**", "desktop/dist/**", ".next-standalone/**", "**/*.test.ts"],
   },
   ...(desktopBuild
     ? {
