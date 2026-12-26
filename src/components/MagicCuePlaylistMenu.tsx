@@ -141,25 +141,27 @@ export function MagicCuePlaylistMenu({
         <div className="playlist-actions">
           <button
             type="button"
-            className="btn primary"
+            className="btn primary compact"
             disabled={!actionsReady || missingCount === 0}
             title={t("library.stick.magicMissingMixHint", { count: missingCount })}
             onClick={onMissingMix}
           >
-            {t("library.stick.magicMissingMix")}
+            {t("library.stick.missingMixShort")}
+            {missingCount ? ` · ${missingCount}` : ""}
           </button>
           <button
             type="button"
-            className="btn"
+            className="btn compact"
             disabled={!actionsReady || missingCount === 0}
             title={t("library.stick.magicMissingOutHint", { count: missingCount })}
             onClick={onMissingOut}
           >
-            {t("library.stick.magicMissingOut")}
+            {t("library.stick.missingOutShort")}
+            {missingCount ? ` · ${missingCount}` : ""}
           </button>
           <Menu
             className="playlist-more"
-            label={t("library.stick.more")}
+            label="···"
             ariaLabel={moreAria ?? t("library.stick.magic")}
             disabled={locked}
           >

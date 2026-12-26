@@ -46,7 +46,7 @@ function drawBands(canvas: HTMLCanvasElement, bands: WaveformBands | null) {
   const width = canvas.width;
   const height = canvas.height;
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#0c0c0c";
+  ctx.fillStyle = "#101010";
   ctx.fillRect(0, 0, width, height);
   if (!bands || bands.low.length === 0) return;
   const count = bands.low.length;
@@ -106,10 +106,14 @@ export function CueDeck({
   track,
   root,
   onSaved,
+  onPrev,
+  onNext,
 }: {
   track: StickTrack;
   root: DirLike;
   onSaved: (filePath: string) => void;
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
   const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -129,6 +133,7 @@ export function CueDeck({
   const [offset, setOffset] = useState(0);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const playRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +173,31 @@ export function CueDeck({
       cancelled = true;
     };
   }, [src]);
+
+  useEffect(() => {
+    const onEject = () => {
+      audioRef.current?.pause();
+      setPlaying(false);
+      setSrc(null);
+    };
+    window.addEventListener("setbuilder-stick-will-eject", onEject);
+    return () => window.removeEventListener("setbuilder-stick-will-eject", onEject);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        playRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const paint = useCallback(() => {
     const canvas = canvasRef.current;
@@ -209,6 +239,10 @@ export function CueDeck({
     if (audio.paused) void audio.play();
     else audio.pause();
   }
+
+  useEffect(() => {
+    playRef.current = togglePlay;
+  });
 
   function seek(event: React.PointerEvent<HTMLDivElement>) {
     const audio = audioRef.current;
@@ -272,7 +306,17 @@ export function CueDeck({
         />
       ) : null}
 
-      <div className="cue-wave" ref={waveBoxRef} onPointerDown={seek}>
+      <div
+        className="cue-wave"
+        ref={waveBoxRef}
+        onPointerDown={seek}
+        role="slider"
+        aria-label={t("deck.seekAria")}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(span)}
+        aria-valuenow={Math.round(current)}
+        tabIndex={0}
+      >
         <canvas ref={canvasRef} />
         {span > 0 ? (
           <span className="cue-playhead" style={{ left: `${Math.min(100, (current / span) * 100)}%` }} />
@@ -312,9 +356,19 @@ export function CueDeck({
       </div>
 
       <div className="cue-tools">
+        {onPrev ? (
+          <button type="button" className="btn" onClick={onPrev} aria-label={t("deck.prev")}>
+            ←
+          </button>
+        ) : null}
         <button type="button" className="btn primary" disabled={!src || audioError} onClick={togglePlay}>
           {playing ? t("deck.pause") : t("deck.play")}
         </button>
+        {onNext ? (
+          <button type="button" className="btn" onClick={onNext} aria-label={t("deck.next")}>
+            →
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn"
@@ -378,6 +432,30 @@ export function CueDeck({
       {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
       {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
       {note ? <p className="deck-note">{note}</p> : null}
+
+      <div className="pad-row" aria-label={t("deck.pads")}>
+        {PADS.split("").map((letter, slot) => {
+          const cue = shownCues.find((item) => item.slot === slot);
+          return (
+            <button
+              key={letter}
+              type="button"
+              className={["pad", cue ? "is-on" : ""].filter(Boolean).join(" ")}
+              style={cue ? { background: CUE_COLORS[slot] ?? CUE_COLORS[0] } : undefined}
+              disabled={!cue || !(span > 0)}
+              onClick={() => {
+                const audio = audioRef.current;
+                if (!audio || !cue) return;
+                audio.currentTime = cue.timeMs / 1000;
+                setCurrent(audio.currentTime);
+              }}
+            >
+              <strong>{letter}</strong>
+              <span>{cue ? cue.name || formatClock(cue.timeMs / 1000) : t("deck.emptyPad")}</span>
+            </button>
+          );
+        })}
+      </div>
 
       {magicPass && overlay.length ? (
         <ol className="cue-legend">
