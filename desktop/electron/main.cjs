@@ -29,7 +29,7 @@ function appIcon() {
 
 function serverRoot() {
   if (app.isPackaged) return path.join(process.resourcesPath, "app");
-  return path.join(__dirname, "..", "bundle", "app");
+  return path.join(__dirname, "..", "bundle", "next-server");
 }
 
 function remember(chunk) {

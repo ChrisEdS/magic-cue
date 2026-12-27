@@ -20,7 +20,7 @@ function ensureStandaloneNext(context) {
     throw new Error(`Packaged Next standalone is missing server.js at ${server}`);
   }
   if (!existsSync(nextPkg)) {
-    const source = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bundle", "app", "node_modules");
+    const source = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bundle", "next-server", "node_modules");
     if (!existsSync(path.join(source, "next", "package.json"))) {
       throw new Error(`Next standalone node_modules missing at ${source}`);
     }

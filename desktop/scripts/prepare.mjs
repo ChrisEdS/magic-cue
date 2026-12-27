@@ -7,7 +7,7 @@ const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.join(appDir, "..");
 const distDirName = ".next-standalone";
 const standalone = path.join(repoRoot, distDirName, "standalone");
-const target = path.join(appDir, "bundle", "app");
+const target = path.join(appDir, "bundle", "next-server");
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 
 const attempts = 3;

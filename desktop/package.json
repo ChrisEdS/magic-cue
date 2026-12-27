@@ -34,14 +34,14 @@
     "asar": true,
     "extraResources": [
       {
-        "from": "bundle/app",
+        "from": "bundle/next-server",
         "to": "app",
         "filter": [
           "**/*"
         ]
       },
       {
-        "from": "bundle/app/node_modules",
+        "from": "bundle/next-server/node_modules",
         "to": "app/node_modules"
       },
       {
