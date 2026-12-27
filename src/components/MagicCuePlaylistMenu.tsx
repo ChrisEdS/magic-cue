@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CueTip } from "@/components/CueTip";
 import { energyMenuGate } from "@/lib/energy-menu";
 import { useI18n } from "@/lib/i18n/react";
@@ -19,7 +19,34 @@ function Menu({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setUp(false);
+      return;
+    }
+    const place = () => {
+      const node = root.current;
+      if (!node) return;
+      const box = node.getBoundingClientRect();
+      const panel = node.querySelector(".menu-panel");
+      const toast = document.querySelector(".toast-stack");
+      const floor =
+        toast instanceof HTMLElement
+          ? Math.min(window.innerHeight, toast.getBoundingClientRect().top)
+          : window.innerHeight;
+      const need =
+        panel instanceof HTMLElement ? panel.getBoundingClientRect().height + 8 : 360;
+      const below = floor - box.bottom;
+      const above = box.top - 8;
+      setUp(below < need && above > below);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,7 +65,10 @@ function Menu({
   }, [open]);
 
   return (
-    <div ref={root} className={["menu", className].filter(Boolean).join(" ")}>
+    <div
+      ref={root}
+      className={["menu", up ? "menu-up" : "", className].filter(Boolean).join(" ")}
+    >
       <button
         type="button"
         className="menu-trigger"
@@ -352,7 +382,10 @@ export function MagicCuePlaylistMenu({
   );
 
   return (
-    <div className="playlist-magic" aria-label={ariaLabel ?? t("library.stick.magic")}>
+    <div
+      className={["playlist-magic", layout === "groups" ? "is-groups" : "is-compact"].join(" ")}
+      aria-label={ariaLabel ?? t("library.stick.magic")}
+    >
       {locked ? <p className="playlist-job">{title}</p> : null}
       {gate === "stick" ? (
         <div className="playlist-actions">

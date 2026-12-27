@@ -905,9 +905,14 @@ export function CueApp() {
                               tracks: volume.tracks,
                             })
                           : t("library.stick.volumeConnect")}
-                        {volume.freeBytes
-                          ? ` · ${t("library.stick.freeSpace", { size: formatMacBytes(volume.freeBytes, locale) })}`
-                          : ""}
+                        {volume.freeBytes ? (
+                          <>
+                            {" · "}
+                            <span className="volume-card-free">
+                              {t("library.stick.freeSpace", { size: formatMacBytes(volume.freeBytes, locale) })}
+                            </span>
+                          </>
+                        ) : null}
                       </p>
                     </button>
                   </li>
@@ -1350,10 +1355,10 @@ export function CueApp() {
             </div>
           ) : null}
           {lastWrites.length ? (
-            <div className="toast" role="status">
-              <p>{t("library.stick.magicUndo")}</p>
+            <div className="toast undo" role="status">
+              <p>{t("library.stick.magicUndoHint")}</p>
               <button type="button" className="btn" onClick={() => void undoLastMagicWrites()}>
-                {t("library.stick.magicUndo")}
+                {t("library.stick.magicUndoAction")}
               </button>
             </div>
           ) : null}
