@@ -14,10 +14,11 @@ Not a generic DJ app. The CDJ sees the cues only after **Save**.
 - **Phase**: A–D = Start, Mix-in, Drop, Outro. E–H bleiben zu.
 - **Mix**: Mix-in und Abschnitte auf A–H. Früher Einstieg.
 - **Out**: späterer Mix und Abschnittsenden auf A–H.
+- **Lern**: die Karte, die Magic Cue aus vorhandenen Cues gelernt hat. Nur sichtbar, wenn eine Karte da ist. Offset wie Mix.
 
 Die Phasenleiste zeigt Rolle und Takte. Klick springt dorthin, Shift+Klick setzt ein Pad. Leichte Beatgrid-Striche liegen über der Leiste. Waveform: Zoom (Mausrad oder +/−), Follow, Quantize (Taste Q).
 
-Klick auf ein Pad, Taste **1–8** oder ein Flag ohne Ziehen startet die Wiedergabe an diesem Cue. Ziehen verschiebt den Cue. Shift oder Rechtsklick löscht.
+Klick auf ein Pad, Taste **1–8** oder ein Flag ohne Ziehen startet die Wiedergabe an diesem Cue. Ziehen verschiebt den Cue. Shift oder Rechtsklick löscht. **⌘Z / Strg+Z** macht die letzte Pad-Änderung rückgängig, **⌘⇧Z** wiederholt sie.
 
 CUEPRINT-Tooltips an Pads, Modi und Aktionen. Sprache **DE / EN** oben rechts.
 
@@ -27,11 +28,13 @@ Stick über die gemounteten Pioneer-Volumes (Mac, lokaler Server) oder über den
 
 Filter: Name, Playlists/History, Cue-Stand (alle / ohne Cues / fertig).
 
-Batch **Fehlend** oder **Ersetzen**, jeweils Phase / Mix / Out:
+Batch **Fehlend** oder **Ersetzen**, jeweils Phase / Mix / Out, und **Lern** sobald eine Karte existiert:
 
 - gefilterte Bibliotheksansicht (jeder Titel nur einmal)
 - Playlist-Zeile
 - offene Playlist, inklusive Titelauswahl
+
+**Von Cues lernen** im Menü `···` baut die Karte aus Titeln mit Cues, Phrasen und Grid.
 
 Ohne Phrasen in der rekordbox-Analyse schreibt Magic Cue nichts.
 
@@ -71,11 +74,13 @@ npm run dist
 
 ## Schreiben
 
-**Sichern** schreibt Hot Cues A–H in die ANLZ-Dateien. Vorher kopiert Magic Cue das Original nach `MagicCue-Backup/` auf dem Stick.
+**Sichern** schreibt Hot Cues A–H in die ANLZ-Dateien. Vorher kopiert Magic Cue das Original nach `MagicCue-Backup/` auf dem Stick. Undo holt die Datei aus `MagicCue-Backup/` vom letzten Write. Ein Level: das Backup ist der Stand vor dem letzten Schreiben, keine History.
+
+Nach einem Playlist- oder Bibliotheks-Batch erscheint **Schreibvorgang rückgängig** und stellt genau diese Dateien wieder her.
 
 ## Nicht in dieser Version
 
-Memory Cues, Loop Cues, Beatgrid-Reparatur, Undo, Playlist-Learn-UI.
+Memory Cues, Loop Cues, Beatgrid-Reparatur, mehrstufige Backup-History, Learn-Regel-Editor Pad für Pad.
 
 ## Tests
 

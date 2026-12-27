@@ -221,3 +221,36 @@ test("playlist cue jobs match Phase and selected keys", () => {
   assert.equal(magicJobForPlaylist(jobs, "history:8")?.id, "selected");
   assert.equal(magicJobForPlaylist(jobs, "playlist:8"), undefined);
 });
+
+test("playlist cue jobs match learn keys", () => {
+  const jobs = [
+    {
+      id: "learn",
+      operation: "magic-cues" as const,
+      key: "magic:learn:playlist:5",
+      label: "Von Cues lernen",
+      status: "running" as const,
+      position: 0,
+    },
+    {
+      id: "missing-learn",
+      operation: "magic-cues" as const,
+      key: "magic:missing:learn:playlist:9",
+      label: "Fehlende mit Lern",
+      status: "queued" as const,
+      position: 1,
+    },
+    {
+      id: "selected-learn",
+      operation: "magic-cues" as const,
+      key: "magic:selected:all:learn:history:1",
+      label: "Gewählte auf Lern",
+      status: "queued" as const,
+      position: 2,
+    },
+  ];
+  assert.equal(magicJobForPlaylist(jobs, "playlist:5")?.id, "learn");
+  assert.equal(magicJobForPlaylist(jobs, "playlist:9")?.id, "missing-learn");
+  assert.equal(magicJobForPlaylist(jobs, "history:1")?.id, "selected-learn");
+  assert.equal(magicJobForPlaylist(jobs, "playlist:1"), undefined);
+});

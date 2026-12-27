@@ -2,10 +2,14 @@ import type { AnlzBeat, AnlzCue, AnlzPhrase } from "@/lib/anlz-cues";
 import type { MessageKey } from "@/lib/i18n/core";
 import {
   MAGIC_PRESETS,
+  learnMagicRules,
+  learnedPreset,
   magicCues,
   magicToTrackCues,
   type MagicPreset,
+  type MagicSample,
 } from "@/lib/magic-cue";
+import { getLearnedMagicRules, setLearnedMagicRules } from "@/lib/magic-preset-store";
 import type { RekordboxStickSet } from "@/lib/rekordbox-stick";
 import type { DirLike } from "@/lib/rekordbox-stick-write";
 import type { TrackCue } from "@/lib/cue-types";
@@ -17,7 +21,7 @@ import {
   type CueStickStatus,
 } from "@/lib/stick-cues";
 
-export type PlaylistMagicPass = "mix" | "out" | "phase";
+export type PlaylistMagicPass = "mix" | "out" | "phase" | "learn";
 export type PlaylistMagicConflict = "skip" | "replace";
 export type PlaylistMagicSkipReason = "no-path" | "no-grid" | "no-phrases";
 
@@ -100,6 +104,7 @@ export function stickPlaylistMagicIo(
 }
 
 export function playlistMagicPreset(pass: PlaylistMagicPass): MagicPreset {
+  if (pass === "learn") return learnedPreset(getLearnedMagicRules() ?? []);
   if (pass === "out") return MAGIC_PRESETS.find((preset) => preset.id === "out") ?? { id: "out", pass: "skip" };
   if (pass === "phase") return MAGIC_PRESETS.find((preset) => preset.id === "phase") ?? { id: "phase" };
   return MAGIC_PRESETS.find((preset) => preset.id === "mix") ?? { id: "mix", pass: "play" };
@@ -414,4 +419,47 @@ export async function writePlaylistMagic(
     await io.yieldEach?.();
   }
   return { written, failed };
+}
+
+export type PlaylistMagicLearnResult = {
+  samples: number;
+  pads: number;
+  saved: boolean;
+};
+
+/**
+ * Build a pad map from titles that already have hot cues, phrases, and a grid.
+ * Too few samples: nothing is stored.
+ */
+export async function learnPlaylistMagic(
+  tracks: readonly PlaylistMagicTrackInput[],
+  io: PlaylistMagicIo,
+): Promise<PlaylistMagicLearnResult> {
+  const samples: MagicSample[] = [];
+  for (const track of tracks) {
+    if (io.isCancelled?.()) break;
+    if (!track.filePath.trim()) continue;
+    const beats = await io.readBeats(track.pdbId, track.filePath);
+    if (!beats?.length) {
+      await io.yieldEach?.();
+      continue;
+    }
+    const phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
+    if (!phrases?.length) {
+      await io.yieldEach?.();
+      continue;
+    }
+    const cues = await io.readCues(track.pdbId, track.filePath);
+    if (!cues?.length) {
+      await io.yieldEach?.();
+      continue;
+    }
+    samples.push({ cues, phrases, beats });
+    await io.yieldEach?.();
+  }
+  if (!samples.length) return { samples: 0, pads: 0, saved: false };
+  const rules = learnMagicRules(samples);
+  if (!rules.length) return { samples: samples.length, pads: 0, saved: false };
+  setLearnedMagicRules(rules, samples.length);
+  return { samples: samples.length, pads: rules.length, saved: true };
 }

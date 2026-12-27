@@ -53,11 +53,11 @@ export function energyJobForPlaylist(
 
 /**
  * Playlist cue jobs use `magic:{id}` or
- * `magic:read|missing|all|selected:missing|selected:all` plus `mix|out|phase` then `{id}`.
+ * `magic:read|learn|missing|all|selected:missing|selected:all` plus `mix|out|phase|learn` then `{id}`.
  * `id` itself is `playlist:123` / `history:4`.
  */
 const MAGIC_PLAYLIST_KEY =
-  /^magic:(?:read:|selected:(?:missing|all):(?:mix|out|phase):|(?:missing|all):(?:mix|out|phase):)?/;
+  /^magic:(?:read:|learn:|selected:(?:missing|all):(?:mix|out|phase|learn):|(?:missing|all):(?:mix|out|phase|learn):)?/;
 
 export function playlistIdFromMagicJobKey(key: string): string | null {
   if (!key.startsWith("magic:")) return null;

@@ -137,6 +137,13 @@ export function MagicCuePlaylistMenu({
   onSelectedAllPhase,
   onSelectedAllMix,
   onSelectedAllOut,
+  learnedReady = false,
+  knownCount = 0,
+  onLearnFromCues,
+  onMissingLearn,
+  onAllLearn,
+  onSelectedMissingLearn,
+  onSelectedAllLearn,
 }: {
   busy?: boolean;
   busyHint?: string;
@@ -164,6 +171,13 @@ export function MagicCuePlaylistMenu({
   onSelectedAllPhase?: () => void;
   onSelectedAllMix?: () => void;
   onSelectedAllOut?: () => void;
+  learnedReady?: boolean;
+  knownCount?: number;
+  onLearnFromCues?: () => void;
+  onMissingLearn?: () => void;
+  onAllLearn?: () => void;
+  onSelectedMissingLearn?: () => void;
+  onSelectedAllLearn?: () => void;
 }) {
   const { t } = useI18n();
   const gate = energyMenuGate({ stickReady, fileCount, tagsReady: cuesReady });
@@ -184,9 +198,12 @@ export function MagicCuePlaylistMenu({
   const missingPhase = selected ? onSelectedMissingPhase ?? onMissingPhase : onMissingPhase;
   const missingMix = selected ? onSelectedMissingMix ?? onMissingMix : onMissingMix;
   const missingOut = selected ? onSelectedMissingOut ?? onMissingOut : onMissingOut;
+  const missingLearn = selected ? onSelectedMissingLearn ?? onMissingLearn : onMissingLearn;
   const replacePhase = selected ? onSelectedAllPhase ?? onAllPhase : onAllPhase;
   const replaceMix = selected ? onSelectedAllMix ?? onAllMix : onAllMix;
   const replaceOut = selected ? onSelectedAllOut ?? onAllOut : onAllOut;
+  const replaceLearn = selected ? onSelectedAllLearn ?? onAllLearn : onAllLearn;
+  const learnFromCuesReady = actionsReady && cuesReady !== false && knownCount > 0;
   const showReplace = layout === "groups";
   const missingDisabled = !actionsReady || missingN === 0;
   const replaceDisabled = !actionsReady || replaceN === 0;
@@ -242,6 +259,24 @@ export function MagicCuePlaylistMenu({
         }
         onClick={missingOut}
       />
+      {learnedReady && missingLearn ? (
+        <CompactPass
+          disabled={missingDisabled}
+          label={
+            selected && missingN
+              ? t("library.stick.selectedLearnShort", { count: missingN })
+              : t("library.stick.missingLearnShort")
+          }
+          count={missingN}
+          showCount={!selected}
+          tip={
+            selected
+              ? t("library.stick.magicSelectedMissingLearnHint", { count: missingN })
+              : t("library.stick.magicMissingLearnHint", { count: missingN })
+          }
+          onClick={missingLearn}
+        />
+      ) : null}
     </>
   );
 
@@ -295,6 +330,24 @@ export function MagicCuePlaylistMenu({
         }
         onClick={replaceOut}
       />
+      {learnedReady && replaceLearn ? (
+        <CompactPass
+          disabled={replaceDisabled}
+          label={
+            selected
+              ? t("library.stick.selectedLearnShort", { count: replaceN })
+              : t("library.stick.missingLearnShort")
+          }
+          count={replaceN}
+          showCount={!selected}
+          tip={
+            selected
+              ? t("library.stick.magicSelectedAllLearnHint", { count: replaceN })
+              : t("library.stick.magicAllLearnHint", { count: replaceN })
+          }
+          onClick={replaceLearn}
+        />
+      ) : null}
     </>
   );
 
@@ -343,6 +396,14 @@ export function MagicCuePlaylistMenu({
                 onClick={onRead}
               />
             ) : null}
+            {onLearnFromCues ? (
+              <MenuItem
+                title={t("library.stick.magicLearnFromCues")}
+                hint={t("library.stick.magicLearnFromCuesHint")}
+                disabled={!learnFromCuesReady}
+                onClick={onLearnFromCues}
+              />
+            ) : null}
             {selected ? (
               <>
                 <MenuItem
@@ -363,6 +424,14 @@ export function MagicCuePlaylistMenu({
                   disabled={!actionsReady || selectedCount === 0}
                   onClick={onSelectedAllOut ?? onAllOut}
                 />
+                {learnedReady ? (
+                  <MenuItem
+                    title={t("library.stick.magicSelectedAllLearn")}
+                    hint={t("library.stick.magicSelectedAllLearnHint", { count: selectedCount })}
+                    disabled={!actionsReady || selectedCount === 0}
+                    onClick={() => (onSelectedAllLearn ?? onAllLearn)?.()}
+                  />
+                ) : null}
               </>
             ) : null}
             <MenuItem
@@ -383,6 +452,14 @@ export function MagicCuePlaylistMenu({
               disabled={!actionsReady || fileCount === 0}
               onClick={onAllOut}
             />
+            {learnedReady && onAllLearn ? (
+              <MenuItem
+                title={t("library.stick.magicAllLearn")}
+                hint={t("library.stick.magicAllLearnHint", { count: fileCount })}
+                disabled={!actionsReady || fileCount === 0}
+                onClick={onAllLearn}
+              />
+            ) : null}
           </Menu>
         </div>
       )}

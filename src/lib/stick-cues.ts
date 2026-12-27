@@ -23,6 +23,7 @@ import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import type { MemoryCue } from "@/lib/cue-types";
 
 export type CueStickStatus = "written" | "missing" | "rejected" | "no-stick" | "no-id";
+export type CueRestoreStatus = "restored" | "missing" | "failed";
 
 const DAT = "ANLZ0000.DAT";
 const ANALYSIS_DAT = /^ANLZ\d+\.DAT$/i;
@@ -992,6 +993,47 @@ export async function saveStickHotCues(
     if (result === "written") status = "written";
   }
   return status;
+}
+
+/**
+ * Copy the last MagicCue-Backup ANLZ files over the live USBANLZ pair.
+ * Does not create a new backup. One level: the backup is the pre-last-write state.
+ */
+export async function restoreStickHotCues(
+  root: DirLike,
+  trackId: number,
+  filePath = "",
+): Promise<CueRestoreStatus> {
+  try {
+    const located = await locateAnalysis(root, trackId, filePath);
+    if (!located) return "missing";
+    const hex = located.folder.replace(/[^0-9A-F]/gi, "").toUpperCase().padStart(8, "0").slice(-8);
+    let backupDir: DirLike;
+    try {
+      backupDir = await root.getDirectoryHandle(BACKUP_DIR);
+    } catch {
+      return "missing";
+    }
+    const datBackup = await maybeFile(backupDir, `ANLZ-${hex}.DAT`);
+    const extBackup = await maybeFile(backupDir, `ANLZ-${hex}.EXT`);
+    if (!datBackup && !extBackup) return "missing";
+    const dat = await maybeFile(located.dir, located.datName);
+    const ext = await maybeFile(located.dir, pairedExt(located.datName));
+    let restored = false;
+    if (datBackup && dat) {
+      const status = await commitBytes(dat, await readBytes(datBackup));
+      if (status === "rejected") return "failed";
+      restored = true;
+    }
+    if (extBackup && ext) {
+      const status = await commitBytes(ext, await readBytes(extBackup));
+      if (status === "rejected") return "failed";
+      restored = true;
+    }
+    return restored ? "restored" : "missing";
+  } catch {
+    return "failed";
+  }
 }
 
 async function memoryIn(dir: DirLike, datName = DAT): Promise<MemoryCue[] | null> {

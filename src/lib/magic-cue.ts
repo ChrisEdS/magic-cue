@@ -219,6 +219,7 @@ export function magicCues(
   offsetBars = 0,
 ): MagicCue[] {
   if (!phrases?.length || !beats?.length) return [];
+  if (preset.id === "custom") return fromRules(phrases, beats, quantize, preset.rules ?? [], offsetBars);
   if (preset.rules?.length) return fromRules(phrases, beats, quantize, preset.rules, offsetBars);
   if (preset.id === "phase") return fromPhase(phrases, beats, quantize, offsetBars);
   return fromStructure(phrases, beats, quantize, preset.pass ?? "play", offsetBars);

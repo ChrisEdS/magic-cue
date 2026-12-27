@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
+  learnPlaylistMagic,
   libraryMagicTrackGroups,
   preserveKnownCues,
   readPlaylistCueCoverage,
@@ -26,9 +27,15 @@ import {
   writePlaylistMagic,
   type CueScan,
   type PlaylistMagicPass,
+  type PlaylistMagicTrackRef,
 } from "@/lib/playlist-magic-cues";
+import { getLearnedMagicRules, subscribeLearnedMagic } from "@/lib/magic-preset-store";
 import type { RekordboxStickSet, StickTrack } from "@/lib/rekordbox-stick";
 import { ensureStickWriteAccess } from "@/lib/stick-access";
+import {
+  readStickHotCues,
+  restoreStickHotCues,
+} from "@/lib/stick-cues";
 import {
   hydrateStickMedia,
   isAbsentStickMiss,
@@ -72,6 +79,8 @@ type MagicConfirm = {
   trackIds?: string[];
 };
 
+type LastStickWrite = { filePath: string; pdbId: number };
+
 function stickDisplayName(label: string | null, stick: PersistableDir | null, fallback: string) {
   const volume = stick ? desktopVolumeName(stick) : null;
   if (volume) return volume;
@@ -105,6 +114,9 @@ export function CueApp() {
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [confirmAll, setConfirmAll] = useState<MagicConfirm | null>(null);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind | null>(null);
+  const [lastWrites, setLastWrites] = useState<LastStickWrite[]>([]);
+  const learnedRules = useSyncExternalStore(subscribeLearnedMagic, getLearnedMagicRules, () => null);
+  const learnedReady = Boolean(learnedRules?.length);
   const [stickBusy, setStickBusy] = useState(false);
   const hydrateGen = useRef(0);
   const stickRef = useRef<PersistableDir | null>(null);
@@ -353,7 +365,9 @@ export function CueApp() {
         ? t("library.stick.magicOut")
         : pass === "phase"
           ? t("library.stick.magicPhase")
-          : t("library.stick.magicMix");
+          : pass === "learn"
+            ? t("library.stick.magicLearn")
+            : t("library.stick.magicMix");
     if (!result.written.length) {
       setStatus(
         result.failed
@@ -387,26 +401,34 @@ export function CueApp() {
           ? t("library.stick.magicSelectedMissingPhase")
           : pass === "out"
             ? t("library.stick.magicSelectedMissingOut")
-            : t("library.stick.magicSelectedMissingMix");
+            : pass === "learn"
+              ? t("library.stick.magicSelectedMissingLearn")
+              : t("library.stick.magicSelectedMissingMix");
       }
       return pass === "phase"
         ? t("library.stick.magicSelectedAllPhase")
         : pass === "out"
           ? t("library.stick.magicSelectedAllOut")
-          : t("library.stick.magicSelectedAllMix");
+          : pass === "learn"
+            ? t("library.stick.magicSelectedAllLearn")
+            : t("library.stick.magicSelectedAllMix");
     }
     if (mode === "missing") {
       return pass === "phase"
         ? t("library.stick.magicMissingPhase")
         : pass === "out"
           ? t("library.stick.magicMissingOut")
-          : t("library.stick.magicMissingMix");
+          : pass === "learn"
+            ? t("library.stick.magicMissingLearn")
+            : t("library.stick.magicMissingMix");
     }
     return pass === "phase"
       ? t("library.stick.magicAllPhase")
       : pass === "out"
         ? t("library.stick.magicAllOut")
-        : t("library.stick.magicAllMix");
+        : pass === "learn"
+          ? t("library.stick.magicAllLearn")
+          : t("library.stick.magicAllMix");
   }
 
   async function writePlaylistMagicMode(
@@ -448,6 +470,7 @@ export function CueApp() {
           return;
         }
         const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+        setLastWrites(result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
         setSets((current) =>
           applyCuePresenceToStickSets(
             current,
@@ -489,6 +512,7 @@ export function CueApp() {
     let written = 0;
     let failed = 0;
     let skipped = 0;
+    const writes: LastStickWrite[] = [];
     for (const group of groups) {
       await enqueueWork(
         async () => {
@@ -501,6 +525,7 @@ export function CueApp() {
           const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
           written += result.written.length;
           failed += result.failed;
+          writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
           if (mode === "missing") skipped += scan.existingCount;
           setSets((current) =>
             applyCuePresenceToStickSets(
@@ -517,6 +542,7 @@ export function CueApp() {
         },
       );
     }
+    if (writes.length) setLastWrites(writes);
     magicStatus({ written: { length: written }, failed }, pass, skipped);
   }
 
@@ -536,20 +562,26 @@ export function CueApp() {
         ? t("library.stick.confirmLibraryPhase", { count, playlists })
         : confirm.pass === "out"
           ? t("library.stick.confirmLibraryOut", { count, playlists })
-          : t("library.stick.confirmLibraryMix", { count, playlists });
+          : confirm.pass === "learn"
+            ? t("library.stick.confirmLibraryLearn", { count, playlists })
+            : t("library.stick.confirmLibraryMix", { count, playlists });
     }
     if (confirm.scope === "selected") {
       return confirm.pass === "phase"
         ? t("library.stick.confirmSelectedPhase", { count })
         : confirm.pass === "out"
           ? t("library.stick.confirmSelectedOut", { count })
-          : t("library.stick.confirmSelectedMix", { count });
+          : confirm.pass === "learn"
+            ? t("library.stick.confirmSelectedLearn", { count })
+            : t("library.stick.confirmSelectedMix", { count });
     }
     return confirm.pass === "phase"
       ? t("library.stick.confirmAllPhase", { count })
       : confirm.pass === "out"
         ? t("library.stick.confirmAllOut", { count })
-        : t("library.stick.confirmAllMix", { count });
+        : confirm.pass === "learn"
+          ? t("library.stick.confirmAllLearn", { count })
+          : t("library.stick.confirmAllMix", { count });
   }
 
   function runMagicConfirm(confirm: MagicConfirm) {
@@ -565,6 +597,72 @@ export function CueApp() {
       return;
     }
     void writePlaylistMagicMode(confirm.set, confirm.pass, "all");
+  }
+
+  async function learnMagicFromTracks(
+    tracks: readonly PlaylistMagicTrackRef[],
+    key: string,
+    target?: string,
+  ) {
+    const inputs = stickTracksForMagic(tracks);
+    if (!inputs.length) {
+      setStatus(t("library.stick.magicNoFile"));
+      return;
+    }
+    const root = await playlistRoot(false);
+    if (!root) return;
+    const io = stickPlaylistMagicIo(root, {
+      yieldEach: yieldToUi,
+      isCancelled: isRunningWorkCancelled,
+    });
+    await enqueueWork(
+      async () => {
+        const result = await learnPlaylistMagic(inputs, io);
+        setStatus(
+          result.saved
+            ? t("library.stick.magicLearnDone", { tracks: result.samples, pads: result.pads })
+            : t("library.stick.magicLearnNone"),
+        );
+      },
+      {
+        operation: "magic-cues",
+        key,
+        label: t("library.stick.magicLearnFromCues"),
+        target,
+      },
+    );
+  }
+
+  async function undoLastMagicWrites() {
+    const writes = lastWrites;
+    if (!writes.length) return;
+    const root = await playlistRoot(true);
+    if (!root) return;
+    await enqueueWork(
+      async () => {
+        const presence = new Map<string, boolean>();
+        let restored = 0;
+        for (const item of writes) {
+          const status = await restoreStickHotCues(root, item.pdbId, item.filePath);
+          if (status === "restored") {
+            restored += 1;
+            const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+            presence.set(item.filePath, Boolean(cues?.length));
+          }
+          await yieldToUi();
+        }
+        if (presence.size) {
+          setSets((current) => applyCuePresenceToStickSets(current, presence));
+        }
+        setLastWrites([]);
+        setStatus(t("library.stick.magicUndone", { count: restored }));
+      },
+      {
+        operation: "magic-cues",
+        key: "magic:undo",
+        label: t("library.stick.magicUndo"),
+      },
+    );
   }
 
   const overall = useMemo(() => {
@@ -896,11 +994,15 @@ export function CueApp() {
                   missingCount={openMissingCount}
                   selectedCount={selectedFileCount}
                   selectedMissingCount={selectedMissingCount}
+                  learnedReady={learnedReady}
+                  knownCount={stickCueCoverage(openSet.tracks).known}
                   onChooseStick={() => void chooseFolder()}
                   onRead={() => void readPlaylistCues(openSet)}
+                  onLearnFromCues={() => void learnMagicFromTracks(openSet.tracks, `magic:learn:${openSet.id}`, openSet.name)}
                   onMissingPhase={() => void writePlaylistMagicMode(openSet, "phase", "missing")}
                   onMissingMix={() => void writePlaylistMagicMode(openSet, "mix", "missing")}
                   onMissingOut={() => void writePlaylistMagicMode(openSet, "out", "missing")}
+                  onMissingLearn={() => void writePlaylistMagicMode(openSet, "learn", "missing")}
                   onAllPhase={() =>
                     setConfirmAll({
                       set: openSet,
@@ -925,6 +1027,14 @@ export function CueApp() {
                       count: openFileCount,
                     })
                   }
+                  onAllLearn={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "learn",
+                      scope: "playlist",
+                      count: openFileCount,
+                    })
+                  }
                   onSelectedMissingPhase={() =>
                     void writePlaylistMagicMode(openSet, "phase", "missing", { trackIds: checkedIds })
                   }
@@ -933,6 +1043,9 @@ export function CueApp() {
                   }
                   onSelectedMissingOut={() =>
                     void writePlaylistMagicMode(openSet, "out", "missing", { trackIds: checkedIds })
+                  }
+                  onSelectedMissingLearn={() =>
+                    void writePlaylistMagicMode(openSet, "learn", "missing", { trackIds: checkedIds })
                   }
                   onSelectedAllPhase={() =>
                     setConfirmAll({
@@ -961,6 +1074,15 @@ export function CueApp() {
                       trackIds: checkedIds,
                     })
                   }
+                  onSelectedAllLearn={() =>
+                    setConfirmAll({
+                      set: openSet,
+                      pass: "learn",
+                      scope: "selected",
+                      count: selectedFileCount,
+                      trackIds: checkedIds,
+                    })
+                  }
                 />
               }
             />
@@ -971,9 +1093,9 @@ export function CueApp() {
                 root={stick}
                 onPrev={() => stepTrack(-1)}
                 onNext={() => stepTrack(1)}
-                onSaved={(filePath) => {
+                onSaved={(filePath, hasCues = true) => {
                   setSets((current) =>
-                    applyCuePresenceToStickSets(current, new Map([[filePath, true]]), openSet.id),
+                    applyCuePresenceToStickSets(current, new Map([[filePath, hasCues]]), openSet.id),
                   );
                 }}
               />
@@ -1074,10 +1196,16 @@ export function CueApp() {
                   cuesProgress={cuesReady ? null : cueScan}
                   fileCount={libraryMagic.fileCount}
                   missingCount={libraryMagic.missingCount}
+                  learnedReady={learnedReady}
+                  knownCount={libraryMagic.fileCount - libraryMagic.missingCount}
                   onChooseStick={() => void chooseFolder()}
+                  onLearnFromCues={() =>
+                    void learnMagicFromTracks(uniqueStickTracksFromSets(visible), "magic:learn:library")
+                  }
                   onMissingPhase={() => void writeLibraryMagicMode("phase", "missing")}
                   onMissingMix={() => void writeLibraryMagicMode("mix", "missing")}
                   onMissingOut={() => void writeLibraryMagicMode("out", "missing")}
+                  onMissingLearn={() => void writeLibraryMagicMode("learn", "missing")}
                   onAllPhase={() =>
                     setConfirmAll({
                       pass: "phase",
@@ -1097,6 +1225,14 @@ export function CueApp() {
                   onAllOut={() =>
                     setConfirmAll({
                       pass: "out",
+                      scope: "library",
+                      count: libraryMagic.fileCount,
+                      playlists: libraryMagic.playlists,
+                    })
+                  }
+                  onAllLearn={() =>
+                    setConfirmAll({
+                      pass: "learn",
                       scope: "library",
                       count: libraryMagic.fileCount,
                       playlists: libraryMagic.playlists,
@@ -1161,11 +1297,15 @@ export function CueApp() {
                       cuesProgress={cueScanForSet ?? (cuesReady ? null : cueScan)}
                       fileCount={fileCount}
                       missingCount={missingCount}
+                      learnedReady={learnedReady}
+                      knownCount={coverage.known}
                       onChooseStick={() => void chooseFolder()}
                       onRead={() => void readPlaylistCues(set)}
+                      onLearnFromCues={() => void learnMagicFromTracks(set.tracks, `magic:learn:${set.id}`, set.name)}
                       onMissingPhase={() => void writePlaylistMagicMode(set, "phase", "missing")}
                       onMissingMix={() => void writePlaylistMagicMode(set, "mix", "missing")}
                       onMissingOut={() => void writePlaylistMagicMode(set, "out", "missing")}
+                      onMissingLearn={() => void writePlaylistMagicMode(set, "learn", "missing")}
                       onAllPhase={() =>
                         setConfirmAll({ set, pass: "phase", scope: "playlist", count: fileCount })
                       }
@@ -1174,6 +1314,9 @@ export function CueApp() {
                       }
                       onAllOut={() =>
                         setConfirmAll({ set, pass: "out", scope: "playlist", count: fileCount })
+                      }
+                      onAllLearn={() =>
+                        setConfirmAll({ set, pass: "learn", scope: "playlist", count: fileCount })
                       }
                     />
                   </li>
@@ -1188,7 +1331,7 @@ export function CueApp() {
         ) : null}
       </main>
 
-      {error || status ? (
+      {error || status || lastWrites.length ? (
         <div className="toast-stack">
           {error ? (
             <div className="toast error" role="alert">
@@ -1203,6 +1346,14 @@ export function CueApp() {
               <p>{status}</p>
               <button type="button" className="icon-btn" aria-label={t("app.dismiss")} onClick={() => setStatus(null)}>
                 ×
+              </button>
+            </div>
+          ) : null}
+          {lastWrites.length ? (
+            <div className="toast" role="status">
+              <p>{t("library.stick.magicUndo")}</p>
+              <button type="button" className="btn" onClick={() => void undoLastMagicWrites()}>
+                {t("library.stick.magicUndo")}
               </button>
             </div>
           ) : null}

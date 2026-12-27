@@ -72,6 +72,8 @@ const de = {
   "library.stick.confirmAllOut": "Out auf alle {count} Titel legen. Vorhandene Hot Cues werden überschrieben.",
   "library.stick.confirmAllPhase":
     "Phase auf alle {count} Titel legen. Vorhandene Hot Cues A–D werden überschrieben.",
+  "library.stick.confirmAllLearn":
+    "Lern auf alle {count} Titel legen. Vorhandene Hot Cues werden überschrieben.",
   "library.stick.confirmAll": "Ersetzen",
   "library.stick.cancel": "Abbrechen",
   "library.stick.onboardTitle": "Stick einstecken",
@@ -108,6 +110,23 @@ const de = {
   "library.stick.magicAllPhase": "Alle auf Phase",
   "library.stick.magicAllPhaseHint":
     "Phase auf {count} Titel legen. Vorhandene A–D werden ersetzt.",
+  "library.stick.magicLearn": "Lern",
+  "library.stick.magicLearnHint":
+    "Die gelernte Karte auf {count} Titel legen.",
+  "library.stick.magicMissingLearn": "Fehlende mit Lern",
+  "library.stick.magicMissingLearnHint":
+    "Lern nur auf {count} Titel ohne Cues. Die gelernte Karte, A–H.",
+  "library.stick.magicAllLearn": "Alle auf Lern",
+  "library.stick.magicAllLearnHint":
+    "Lern auf {count} Titel legen. Vorhandene A–H werden ersetzt.",
+  "library.stick.missingLearnShort": "Lern",
+  "library.stick.magicLearnFromCues": "Von Cues lernen",
+  "library.stick.magicLearnFromCuesHint":
+    "Baut eine Karte aus Titeln, die schon Cues, Phrasen und Grid haben.",
+  "library.stick.magicLearnDone": "Karte aus {tracks} Titeln, {pads} Pads",
+  "library.stick.magicLearnNone": "Zu wenige Titel mit Cues",
+  "library.stick.magicUndo": "Schreibvorgang rückgängig",
+  "library.stick.magicUndone": "Schreiben auf {count} Titeln rückgängig.",
   "library.stick.magicMix": "Mix",
   "library.stick.magicOut": "Out",
   "library.stick.magicPhase": "Phase",
@@ -143,6 +162,7 @@ const de = {
   "library.stick.selectedPhaseShort": "Phase auf {count} gewählt",
   "library.stick.selectedMixShort": "Mix auf {count} gewählt",
   "library.stick.selectedOutShort": "Out auf {count} gewählt",
+  "library.stick.selectedLearnShort": "Lern auf {count} gewählt",
   "library.stick.selectAll": "Alle wählen",
   "library.stick.selectNone": "Auswahl aufheben",
   "library.stick.trackCheckAria": "„{name}“ für Batch wählen",
@@ -152,6 +172,8 @@ const de = {
   "library.stick.magicSelectedAllPhase": "Gewählte auf Phase",
   "library.stick.magicSelectedAllMix": "Gewählte auf Mix",
   "library.stick.magicSelectedAllOut": "Gewählte auf Out",
+  "library.stick.magicSelectedMissingLearn": "Gewählte fehlend mit Lern",
+  "library.stick.magicSelectedAllLearn": "Gewählte auf Lern",
   "library.stick.magicSelectedMissingPhaseHint":
     "Phase nur auf {count} gewählte Titel ohne Cues. A–D: Start, Mix-in, Drop, Outro.",
   "library.stick.magicSelectedMissingMixHint":
@@ -164,6 +186,10 @@ const de = {
     "Mix auf {count} gewählte Titel legen. Vorhandene A–H werden ersetzt.",
   "library.stick.magicSelectedAllOutHint":
     "Out auf {count} gewählte Titel legen. Vorhandene A–H werden ersetzt.",
+  "library.stick.magicSelectedMissingLearnHint":
+    "Lern nur auf {count} gewählte Titel ohne Cues.",
+  "library.stick.magicSelectedAllLearnHint":
+    "Lern auf {count} gewählte Titel legen. Vorhandene A–H werden ersetzt.",
   "library.stick.confirmSelectedTitle": "Gewählte Cues ersetzen?",
   "library.stick.confirmSelectedPhase":
     "Phase auf {count} gewählte Titel legen. Vorhandene Hot Cues A–D werden überschrieben.",
@@ -171,6 +197,8 @@ const de = {
     "Mix auf {count} gewählte Titel legen. Vorhandene Hot Cues werden überschrieben.",
   "library.stick.confirmSelectedOut":
     "Out auf {count} gewählte Titel legen. Vorhandene Hot Cues werden überschrieben.",
+  "library.stick.confirmSelectedLearn":
+    "Lern auf {count} gewählte Titel legen. Vorhandene Hot Cues werden überschrieben.",
   "library.stick.magicLibrary": "Diese Ansicht",
   "library.stick.magicLibraryAria": "Cues für die gefilterten Playlists",
   "library.stick.magicLibraryMoreAria": "Weitere Aktionen für die gefilterten Playlists",
@@ -184,6 +212,8 @@ const de = {
     "Mix auf {count} Titel in {playlists} Playlists legen. Vorhandene Hot Cues werden überschrieben. Gemeinsame Titel nur einmal.",
   "library.stick.confirmLibraryOut":
     "Out auf {count} Titel in {playlists} Playlists legen. Vorhandene Hot Cues werden überschrieben. Gemeinsame Titel nur einmal.",
+  "library.stick.confirmLibraryLearn":
+    "Lern auf {count} Titel in {playlists} Playlists legen. Vorhandene Hot Cues werden überschrieben. Gemeinsame Titel nur einmal.",
   "library.stick.magicNoneMissingLibrary": "In dieser Auswahl haben alle Titel schon Cues.",
   "library.stick.magicNoFileLibrary": "Keine Dateien in dieser Auswahl.",
   "library.stick.magicNoneSelected": "Keine gewählten Titel mit Datei.",
@@ -243,6 +273,18 @@ const de = {
   "deck.saveTip": "Hot Cues A–H auf den Stick schreiben. Erst dann sieht sie der CDJ.",
   "deck.saved": "Cues auf den Stick geschrieben.",
   "deck.saveFailed": "Cues ließen sich nicht schreiben.",
+  "deck.undo": "Rückgängig",
+  "deck.redo": "Wiederholen",
+  "deck.undoAria": "Letzte Pad-Änderung rückgängig",
+  "deck.redoAria": "Pad-Änderung wiederholen",
+  "deck.tip.undo": "Letzte Pad-Änderung rückgängig. ⌘Z oder Strg+Z.",
+  "deck.tip.redo": "Pad-Änderung wiederholen. ⌘⇧Z oder Strg+Umschalt+Z.",
+  "deck.restore": "Zurück",
+  "deck.restoreAria": "Letztes Schreiben auf dem Stick rückgängig",
+  "deck.tip.restore": "Holt die ANLZ-Datei aus MagicCue-Backup vom letzten Schreiben.",
+  "deck.restored": "Cues vom Backup zurückgeholt.",
+  "deck.restoreMissing": "Kein Backup für diesen Titel.",
+  "deck.restoreFailed": "Backup ließ sich nicht zurückholen.",
   "deck.loading": "Titel wird geladen…",
   "deck.noAudio": "Diese Datei lässt sich hier nicht abspielen.",
   "deck.noGrid": "Kein Beatgrid in der Analyse. Rekordbox muss den Titel zuerst analysieren.",
@@ -272,10 +314,12 @@ const de = {
   "deck.modeMix": "Mix",
   "deck.modeOut": "Out",
   "deck.modeHand": "Hand",
+  "deck.modeLearn": "Lern",
   "deck.modePhaseAria": "Phase: A–D Start, Mix-in, Drop, Outro",
   "deck.modeMixAria": "Mix: Mix-in und Abschnitte auf A–H",
   "deck.modeOutAria": "Out: späterer Mix und Abschnittsenden auf A–H",
   "deck.modeHandAria": "Eigene Pads vom Stick",
+  "deck.modeLearnAria": "Gelernte Karte auf A–H",
   "deck.phaseAria": "Phasen der Spur",
   "deck.phaseHint": "A–D: Start · Mix · Drop · Outro",
   "deck.phaseSet": "Pad an diese Phase setzen",
@@ -285,6 +329,9 @@ const de = {
   "deck.tip.mix": "Mix-in und Abschnitte auf A–H. Du steigst früh ein.",
   "deck.tip.out": "Späterer Mix und Abschnittsenden auf A–H.",
   "deck.tip.hand": "Eigene Pads vom Stick, ohne Magic.",
+  "deck.tip.learn": "Karte, die Magic Cue aus deinen Cues gelernt hat. Offset wie Mix.",
+  "deck.learnEmpty": "Die gelernte Karte setzt auf diesem Titel keine Pads.",
+  "deck.learnLegend": "{pad} · {role} · {bars}",
   "deck.tip.offsetMinus1": "Magic Cue einen Takt früher.",
   "deck.tip.offsetPlus1": "Magic Cue einen Takt später.",
   "deck.tip.offsetMinus4": "Magic Cue vier Takte früher.",
@@ -422,6 +469,8 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.confirmAllOut": "Put Out on all {count} tracks. Existing hot cues are overwritten.",
   "library.stick.confirmAllPhase":
     "Put Phase on all {count} tracks. Existing A–D hot cues are overwritten.",
+  "library.stick.confirmAllLearn":
+    "Put Learn on all {count} tracks. Existing hot cues are overwritten.",
   "library.stick.confirmAll": "Replace",
   "library.stick.cancel": "Cancel",
   "library.stick.onboardTitle": "Plug in a stick",
@@ -458,6 +507,23 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.magicAllPhase": "All onto Phase",
   "library.stick.magicAllPhaseHint":
     "Lay Phase on {count} tracks. Existing A–D are replaced.",
+  "library.stick.magicLearn": "Learn",
+  "library.stick.magicLearnHint":
+    "Lay the learned map on {count} tracks.",
+  "library.stick.magicMissingLearn": "Missing with Learn",
+  "library.stick.magicMissingLearnHint":
+    "Learn only on {count} tracks without cues. The learned map, A–H.",
+  "library.stick.magicAllLearn": "All onto Learn",
+  "library.stick.magicAllLearnHint":
+    "Lay Learn on {count} tracks. Existing A–H are replaced.",
+  "library.stick.missingLearnShort": "Learn",
+  "library.stick.magicLearnFromCues": "Learn from cues",
+  "library.stick.magicLearnFromCuesHint":
+    "Builds a map from tracks that already have cues, phrases, and a grid.",
+  "library.stick.magicLearnDone": "Map from {tracks} tracks, {pads} pads",
+  "library.stick.magicLearnNone": "Too few tracks with cues",
+  "library.stick.magicUndo": "Undo write",
+  "library.stick.magicUndone": "Undid the write on {count} tracks.",
   "library.stick.magicMix": "Mix",
   "library.stick.magicOut": "Out",
   "library.stick.magicPhase": "Phase",
@@ -492,6 +558,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.selectedPhaseShort": "Phase on {count} selected",
   "library.stick.selectedMixShort": "Mix on {count} selected",
   "library.stick.selectedOutShort": "Out on {count} selected",
+  "library.stick.selectedLearnShort": "Learn on {count} selected",
   "library.stick.selectAll": "Select all",
   "library.stick.selectNone": "Clear selection",
   "library.stick.trackCheckAria": "Select “{name}” for batch",
@@ -501,6 +568,8 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.magicSelectedAllPhase": "Selected onto Phase",
   "library.stick.magicSelectedAllMix": "Selected onto Mix",
   "library.stick.magicSelectedAllOut": "Selected onto Out",
+  "library.stick.magicSelectedMissingLearn": "Selected missing with Learn",
+  "library.stick.magicSelectedAllLearn": "Selected onto Learn",
   "library.stick.magicSelectedMissingPhaseHint":
     "Phase only on {count} selected tracks without cues. A–D: Start, Mix-in, Drop, Outro.",
   "library.stick.magicSelectedMissingMixHint":
@@ -513,6 +582,10 @@ const en: Record<keyof typeof de, string> = {
     "Lay Mix on {count} selected tracks. Existing A–H are replaced.",
   "library.stick.magicSelectedAllOutHint":
     "Lay Out on {count} selected tracks. Existing A–H are replaced.",
+  "library.stick.magicSelectedMissingLearnHint":
+    "Learn only on {count} selected tracks without cues.",
+  "library.stick.magicSelectedAllLearnHint":
+    "Lay Learn on {count} selected tracks. Existing A–H are replaced.",
   "library.stick.confirmSelectedTitle": "Replace cues on the selection?",
   "library.stick.confirmSelectedPhase":
     "Put Phase on {count} selected tracks. Existing A–D hot cues are overwritten.",
@@ -520,6 +593,8 @@ const en: Record<keyof typeof de, string> = {
     "Put Mix on {count} selected tracks. Existing hot cues are overwritten.",
   "library.stick.confirmSelectedOut":
     "Put Out on {count} selected tracks. Existing hot cues are overwritten.",
+  "library.stick.confirmSelectedLearn":
+    "Put Learn on {count} selected tracks. Existing hot cues are overwritten.",
   "library.stick.magicLibrary": "This view",
   "library.stick.magicLibraryAria": "Cues for the filtered playlists",
   "library.stick.magicLibraryMoreAria": "More actions for the filtered playlists",
@@ -533,6 +608,8 @@ const en: Record<keyof typeof de, string> = {
     "Put Mix on {count} tracks in {playlists} playlists. Existing hot cues are overwritten. Shared tracks only once.",
   "library.stick.confirmLibraryOut":
     "Put Out on {count} tracks in {playlists} playlists. Existing hot cues are overwritten. Shared tracks only once.",
+  "library.stick.confirmLibraryLearn":
+    "Put Learn on {count} tracks in {playlists} playlists. Existing hot cues are overwritten. Shared tracks only once.",
   "library.stick.magicNoneMissingLibrary": "Every track in this view already has cues.",
   "library.stick.magicNoFileLibrary": "No files in this view.",
   "library.stick.magicNoneSelected": "No selected tracks with a file.",
@@ -592,6 +669,18 @@ const en: Record<keyof typeof de, string> = {
   "deck.saveTip": "Write hot cues A–H to the stick. The CDJ sees them only after that.",
   "deck.saved": "Cues written to the stick.",
   "deck.saveFailed": "The cues could not be written.",
+  "deck.undo": "Undo",
+  "deck.redo": "Redo",
+  "deck.undoAria": "Undo the last pad change",
+  "deck.redoAria": "Redo the pad change",
+  "deck.tip.undo": "Undo the last pad change. ⌘Z or Ctrl+Z.",
+  "deck.tip.redo": "Redo the pad change. ⌘⇧Z or Ctrl+Shift+Z.",
+  "deck.restore": "Restore",
+  "deck.restoreAria": "Undo the last write on the stick",
+  "deck.tip.restore": "Restores the ANLZ file from MagicCue-Backup of the last write.",
+  "deck.restored": "Cues restored from the backup.",
+  "deck.restoreMissing": "No backup for this track.",
+  "deck.restoreFailed": "The backup could not be restored.",
   "deck.loading": "Loading the track…",
   "deck.noAudio": "This file cannot be played here.",
   "deck.noGrid": "No beatgrid in the analysis. Rekordbox has to analyse the track first.",
@@ -621,10 +710,12 @@ const en: Record<keyof typeof de, string> = {
   "deck.modeMix": "Mix",
   "deck.modeOut": "Out",
   "deck.modeHand": "Hand",
+  "deck.modeLearn": "Learn",
   "deck.modePhaseAria": "Phase: A–D Start, Mix-in, Drop, Outro",
   "deck.modeMixAria": "Mix: Mix-in and sections on A–H",
   "deck.modeOutAria": "Out: later mix and section ends on A–H",
   "deck.modeHandAria": "Your own pads from the stick",
+  "deck.modeLearnAria": "Learned map on A–H",
   "deck.phaseAria": "Track phases",
   "deck.phaseHint": "A–D: Start · Mix · Drop · Outro",
   "deck.phaseSet": "Set a pad on this phase",
@@ -634,6 +725,9 @@ const en: Record<keyof typeof de, string> = {
   "deck.tip.mix": "Mix-in and sections on A–H. You enter early.",
   "deck.tip.out": "Later mix-in and section ends on A–H.",
   "deck.tip.hand": "Your own pads from the stick, no Magic.",
+  "deck.tip.learn": "Map Magic Cue learned from your cues. Offset like Mix.",
+  "deck.learnEmpty": "The learned map sets no pads on this track.",
+  "deck.learnLegend": "{pad} · {role} · {bars}",
   "deck.tip.offsetMinus1": "Magic Cue one bar earlier.",
   "deck.tip.offsetPlus1": "Magic Cue one bar later.",
   "deck.tip.offsetMinus4": "Magic Cue four bars earlier.",

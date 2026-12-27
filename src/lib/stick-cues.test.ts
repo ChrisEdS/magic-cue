@@ -14,6 +14,7 @@ import {
   readStickHotCues,
   rekordboxTrackId,
   saveStickAnalyzedGrid,
+  restoreStickHotCues,
   saveStickHotCues,
   subscribeStickIndexProgress,
   type StickIndexWalk,
@@ -138,6 +139,22 @@ test("cue times written to an existing analysis file are read back", async () =>
   const status = await saveStickHotCues(root, 0x1506b, [{ slot: 2, timeMs: 42_000, name: "Break" }]);
   assert.equal(status, "written");
   assert.deepEqual(readAnlzHotCues(dat.data), [{ slot: 2, timeMs: 42_000, name: "" }]);
+  const backup = root.dirs.get(BACKUP_DIR)?.files.get("ANLZ-0001506B.DAT");
+  assert.ok(backup);
+  assert.deepEqual([...backup.data], [...original]);
+});
+
+test("restore copies the backup cues back over the last write", async () => {
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const before = await readStickHotCues(root, 0x1506b);
+  const status = await saveStickHotCues(root, 0x1506b, [{ slot: 2, timeMs: 42_000, name: "Break" }]);
+  assert.equal(status, "written");
+  assert.notDeepEqual(await readStickHotCues(root, 0x1506b), before);
+  const restored = await restoreStickHotCues(root, 0x1506b);
+  assert.equal(restored, "restored");
+  assert.deepEqual(await readStickHotCues(root, 0x1506b), before);
   const backup = root.dirs.get(BACKUP_DIR)?.files.get("ANLZ-0001506B.DAT");
   assert.ok(backup);
   assert.deepEqual([...backup.data], [...original]);

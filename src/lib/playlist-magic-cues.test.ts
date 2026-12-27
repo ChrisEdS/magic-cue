@@ -17,11 +17,13 @@ import {
   uniqueStickTracksByPath,
   uniqueStickTracksFromSets,
   unreadStickTracksForCues,
+  learnPlaylistMagic,
   writePlaylistMagic,
   type PlaylistMagicIo,
   type PlaylistMagicReady,
   type PlaylistMagicScan,
 } from "./playlist-magic-cues.ts";
+import { getLearnedMagicRules, setLearnedMagicRules } from "./magic-preset-store.ts";
 import type { RekordboxStickSet, StickTrack } from "./rekordbox-stick.ts";
 
 function phrase(name: PhraseName, timeMs: number, endMs: number): AnlzPhrase {
@@ -54,6 +56,51 @@ test("Mix, Out, and Phase presets stay on the three maps", () => {
   assert.equal(playlistMagicPreset("out").id, "out");
   assert.equal(playlistMagicPreset("out").pass, "skip");
   assert.equal(playlistMagicPreset("phase").id, "phase");
+});
+
+test("Learn pass uses the learned custom map", () => {
+  setLearnedMagicRules([{ pad: 0, kind: "section", role: "intro", occurrence: 1, offsetBars: 0 }]);
+  try {
+    const preset = playlistMagicPreset("learn");
+    assert.equal(preset.id, "custom");
+    assert.equal(preset.rules?.[0]?.pad, 0);
+    const cues = playlistMagicCuesForTrack({ phrases: song, beats }, "learn", (key) => key);
+    assert.ok(cues.some((cue) => cue.slot === 0));
+  } finally {
+    setLearnedMagicRules(null);
+  }
+});
+
+test("learnPlaylistMagic stores rules from cued tracks and skips empty ones", async () => {
+  setLearnedMagicRules(null);
+  const io: PlaylistMagicIo = {
+    readBeats: async () => beats,
+    readPhrases: async () => song,
+    readCues: async (_pdbId, path) => {
+      if (path.endsWith("empty.mp3")) return [];
+      return [
+        { slot: 0, timeMs: 0, name: "A" },
+        { slot: 1, timeMs: 64_000, name: "B" },
+      ];
+    },
+    writeCues: async () => "written",
+  };
+  const none = await learnPlaylistMagic([{ pdbId: 1, filePath: "/Contents/empty.mp3" }], io);
+  assert.equal(none.saved, false);
+  assert.equal(none.samples, 0);
+  assert.equal(getLearnedMagicRules(), null);
+  const learned = await learnPlaylistMagic(
+    [
+      { pdbId: 1, filePath: "/Contents/a.mp3" },
+      { pdbId: 2, filePath: "/Contents/b.mp3" },
+    ],
+    io,
+  );
+  assert.equal(learned.saved, true);
+  assert.equal(learned.samples, 2);
+  assert.ok(learned.pads >= 1);
+  assert.equal(getLearnedMagicRules()?.length, learned.pads);
+  setLearnedMagicRules(null);
 });
 
 test("Mix lands mix-in at intro end; Out mixes in later and keeps section exits", () => {
