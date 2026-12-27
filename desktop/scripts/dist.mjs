@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,11 @@ rmSync(localDist, { recursive: true, force: true });
 mkdirSync(localDist, { recursive: true });
 if (existsSync(out)) {
   for (const name of readdirSync(out)) {
-    cpSync(path.join(out, name), path.join(localDist, name), { recursive: true });
+    const from = path.join(out, name);
+    const to = path.join(localDist, name);
+    // Node cpSync turns framework Current -> A into an absolute tmp path.
+    // After that tmp dir is deleted, the renderer crashes with ERR_FAILED.
+    execFileSync("ditto", [from, to]);
   }
 }
 

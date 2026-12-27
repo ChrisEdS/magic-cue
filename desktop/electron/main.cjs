@@ -50,6 +50,10 @@ function probeServer() {
   });
 }
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function waitForServer() {
   const started = Date.now();
   return new Promise((resolve, reject) => {
@@ -62,16 +66,61 @@ function waitForServer() {
         res.resume();
         resolve();
       });
-      req.on("error", () => {
+      const retry = () => {
         if (Date.now() - started > 25000) {
           reject(new Error(serverLog || "The Magic Cue server did not respond."));
           return;
         }
         setTimeout(tick, 250);
+      };
+      req.on("timeout", () => {
+        req.destroy();
+        retry();
       });
+      req.on("error", retry);
     };
     tick();
   });
+}
+
+/** Chromium must not first load a data: URL: Local Network Access then blocks 127.0.0.1. */
+function loadAppOrigin(win) {
+  return new Promise((resolve, reject) => {
+    const web = win.webContents;
+    const onFail = (_event, code, desc, url) => {
+      if (!String(url).startsWith(APP_ORIGIN)) return;
+      cleanup();
+      reject(new Error(`${desc} (${code}) loading '${url}'`));
+    };
+    const onDone = () => {
+      cleanup();
+      resolve();
+    };
+    const cleanup = () => {
+      web.removeListener("did-fail-load", onFail);
+      web.removeListener("did-finish-load", onDone);
+    };
+    web.on("did-fail-load", onFail);
+    web.on("did-finish-load", onDone);
+    web.loadURL(APP_ORIGIN).catch((error) => {
+      cleanup();
+      reject(error);
+    });
+  });
+}
+
+async function loadAppOriginRetry(win) {
+  let lastError = new Error(`Could not load ${APP_ORIGIN}`);
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    try {
+      await loadAppOrigin(win);
+      return;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      await delay(250);
+    }
+  }
+  throw lastError;
 }
 
 function startServer() {
@@ -179,37 +228,6 @@ function isAppUrl(url) {
   }
 }
 
-function splashPage(message) {
-  const safe = String(message).replace(/[&<>"']/g, (char) => {
-    if (char === "&") return "&amp;";
-    if (char === "<") return "&lt;";
-    if (char === ">") return "&gt;";
-    if (char === '"') return "&quot;";
-    return "&#39;";
-  });
-  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8" />
-  <title>Magic Cue</title>
-  <style>
-    html, body { height: 100%; margin: 0; background: #e6e2d8; color: #141414;
-      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; }
-    body { display: grid; place-items: center; }
-    .wrap { text-align: center; max-width: 28rem; padding: 2rem; }
-    h1 { font-size: 1.6rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 8px; }
-    p { color: #5a564e; margin: 0; line-height: 1.45; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h1>Magic Cue</h1>
-    <p>${safe}</p>
-  </div>
-</body>
-</html>`)}`;
-}
-
 function createWindow() {
   const icon = appIcon();
   if (process.platform === "darwin" && icon && app.dock) {
@@ -239,10 +257,10 @@ function createWindow() {
     event.preventDefault();
     shell.openExternal(url);
   });
-  mainWindow.loadURL(splashPage("Startet lokalen Server…"));
 }
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("disable-features", "LocalNetworkAccessChecks");
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -269,7 +287,7 @@ if (!gotLock) {
         startServer();
         await waitForServer();
       }
-      await mainWindow.loadURL(APP_ORIGIN);
+      await loadAppOriginRetry(mainWindow);
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
       const busy = raw.includes("EADDRINUSE");

@@ -67,6 +67,24 @@ if (existsSync(staticSrc)) {
   cpSync(staticSrc, staticDest, { recursive: true });
 }
 
+// Next copies server/app and server/pages into standalone, but webpack-runtime.js
+// lives in server/ and is easy to drop from NFT traces. Copy the server root files.
+const srcServer = path.join(repoRoot, distDirName, "server");
+const destServer = path.join(target, distDirName, "server");
+if (existsSync(srcServer)) {
+  mkdirSync(destServer, { recursive: true });
+  for (const name of readdirSync(srcServer)) {
+    const src = path.join(srcServer, name);
+    if (!lstatSync(src).isFile()) continue;
+    cpSync(src, path.join(destServer, name));
+  }
+}
+
+const webpackRuntime = path.join(destServer, "webpack-runtime.js");
+if (!existsSync(webpackRuntime)) {
+  throw new Error(`Standalone bundle is missing webpack-runtime.js: ${webpackRuntime}`);
+}
+
 const publicSrc = path.join(repoRoot, "public");
 if (existsSync(publicSrc)) {
   cpSync(publicSrc, path.join(target, "public"), { recursive: true });

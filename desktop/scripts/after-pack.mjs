@@ -31,6 +31,10 @@ function ensureStandaloneNext(context) {
   if (!existsSync(nextPkg)) {
     throw new Error(`Failed to pack node_modules/next into ${dest}`);
   }
+  const webpackRuntime = path.join(dest, ".next-standalone", "server", "webpack-runtime.js");
+  if (!existsSync(webpackRuntime)) {
+    throw new Error(`Packaged Next standalone is missing webpack-runtime.js at ${webpackRuntime}`);
+  }
 
   execFileSync(process.execPath, ["-e", "require('next'); console.log('next', require('next/package.json').version)"], {
     cwd: dest,
