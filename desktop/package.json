@@ -1,7 +1,7 @@
 {
   "name": "magic-cue-desktop",
   "productName": "Magic Cue",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "private": true,
   "description": "Local Magic Cue desktop client for rekordbox USB sticks",
   "author": "Christian Scherm",
