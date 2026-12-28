@@ -83,7 +83,7 @@ import {
   magicJobForPlaylist,
   yieldToUi,
 } from "@/lib/work-queue";
-import { useLiveWorkQueue } from "@/lib/work-queue-react";
+import { useLiveWorkQueue, visibleMagicJobs } from "@/lib/work-queue-react";
 
 type KindFilter = "all" | "playlist" | "history";
 type CoverageFilter = "all" | "missing" | "complete";
@@ -115,6 +115,7 @@ function firstPlayable(set: RekordboxStickSet): StickTrack | null {
 export function CueApp() {
   const { t, lang, setLang, locale } = useI18n();
   const workQueue = useLiveWorkQueue();
+  const magicJobView = visibleMagicJobs(workQueue.magicPlaylistJobs);
   const [stick, setStick] = useState<PersistableDir | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [sets, setSets] = useState<RekordboxStickSet[]>([]);
@@ -1099,7 +1100,7 @@ export function CueApp() {
 
         {workQueue.magicPlaylistJobs.length ? (
           <ul className="job-list">
-            {workQueue.magicPlaylistJobs.map((job) => (
+            {magicJobView.shown.map((job) => (
               <li key={job.id} className="job-strip">
                 <strong>{job.target ?? job.label}</strong>
                 <span>
@@ -1110,6 +1111,11 @@ export function CueApp() {
                 </span>
               </li>
             ))}
+            {magicJobView.hidden ? (
+              <li className="job-strip">
+                <span>{t("library.stick.jobMore", { count: magicJobView.hidden })}</span>
+              </li>
+            ) : null}
           </ul>
         ) : null}
 

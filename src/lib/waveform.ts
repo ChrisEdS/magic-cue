@@ -109,6 +109,16 @@ export function windowRatio(frac: number, win: WaveWindow): number {
   return (frac - win.start) / win.span;
 }
 
+/**
+ * Keep a cue letter inside the lane. A flag centered on 0 or 1 is clipped by
+ * `overflow: hidden`, so the first and last cues lose their letter.
+ */
+export function cueFlagShift(ratio: number): string {
+  if (!(ratio > 0.02)) return "0";
+  if (!(ratio < 0.98)) return "-100%";
+  return "-50%";
+}
+
 export function fractionFromRatio(ratio: number, win: WaveWindow): number {
   return win.start + ratio * win.span;
 }

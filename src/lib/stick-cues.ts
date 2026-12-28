@@ -22,6 +22,7 @@ import { getStickFilesEpoch, listRememberedAnalysisFiles, lookupStickAnalysisFil
 import { desktopVolumeName, readDesktopAnlzIndex } from "@/lib/stick-volume-client";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import type { MemoryCue } from "@/lib/cue-types";
+import { readAnlzWaveform, type AnlzWaveform } from "@/lib/anlz-wave";
 import { hasHotCueTag, inspectAnlz } from "@/lib/anlz-inspect";
 import { gateHandWrite, gateMagicWrite } from "@/lib/cue-policy";
 import { cueStatusFromWriteBlock, withStickMutation } from "@/lib/stick-write-guard";
@@ -834,6 +835,34 @@ export async function stickHasTwoEx(root: DirLike, trackId: number, filePath = "
   if (!located) return false;
   const twoEx = located.datName.replace(/DAT$/i, "2EX");
   return Boolean(await maybeFile(located.dir, twoEx));
+}
+
+async function bytesIfPresent(dir: DirLike, name: string): Promise<Uint8Array | null> {
+  const file = await maybeFile(dir, name);
+  if (!file) return null;
+  return readBytes(file);
+}
+
+/** Waveform already written by rekordbox. Missing or silent chunks return null. */
+export async function readStickWaveform(
+  root: DirLike,
+  trackId: number,
+  filePath = "",
+): Promise<AnlzWaveform | null> {
+  try {
+    const located = await locateAnalysis(root, trackId, filePath);
+    if (!located) return null;
+    const twoEx = await bytesIfPresent(located.dir, located.datName.replace(/DAT$/i, "2EX"));
+    const fromTwoEx = readAnlzWaveform({ twoEx });
+    if (fromTwoEx) return fromTwoEx;
+    const ext = await bytesIfPresent(located.dir, pairedExt(located.datName));
+    const fromExt = readAnlzWaveform({ ext });
+    if (fromExt) return fromExt;
+    const dat = await bytesIfPresent(located.dir, located.datName);
+    return readAnlzWaveform({ dat });
+  } catch {
+    return null;
+  }
 }
 
 async function cuesIn(dir: DirLike, datName = DAT): Promise<AnlzCue[] | null> {

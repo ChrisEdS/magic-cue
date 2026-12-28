@@ -10,6 +10,7 @@ import {
   timeFromFraction,
   trackLead,
   waveformWindow,
+  cueFlagShift,
   windowRatio,
   zoomAround,
 } from "./waveform.ts";
@@ -58,6 +59,19 @@ test("zoom stays inside the allowed range", () => {
   assert.equal(high.zoom, WAVE_ZOOM_MAX);
   const low = zoomAround(0, 2, 0.5, 0.01, 0);
   assert.equal(low.zoom, WAVE_ZOOM_MIN);
+});
+
+test("a cue letter stays inside the lane at the start and the end", () => {
+  assert.equal(cueFlagShift(0), "0");
+  assert.equal(cueFlagShift(0.01), "0");
+  assert.equal(cueFlagShift(0.5), "-50%");
+  assert.equal(cueFlagShift(0.99), "-100%");
+  assert.equal(cueFlagShift(1), "-100%");
+});
+
+test("a missing duration does not invent a cue position", () => {
+  assert.equal(fractionOfTime(12, 0), 0);
+  assert.equal(fractionOfTime(Number.NaN, 120), 0);
 });
 
 test("window mapping converts time to a ratio and back", () => {

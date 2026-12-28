@@ -1575,12 +1575,36 @@ button {
   pointer-events: none;
 }
 
-.cue-overview-flag {
+.cue-overview-mark {
   position: absolute;
   top: 0;
   bottom: 0;
+  width: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cue-overview-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: 2px;
   transform: translateX(-50%);
+}
+
+.cue-overview-flag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 10px;
+  height: 12px;
+  padding: 0 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  color: var(--text);
   pointer-events: none;
 }
 
@@ -1603,10 +1627,29 @@ button {
   pointer-events: none;
 }
 
+.cue-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cue-flag-stem {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 .cue-flag {
   position: absolute;
   top: var(--space-2);
-  transform: translateX(-50%);
+  left: 0;
   font-family: var(--font-mono);
   font-size: var(--font-caption);
   font-weight: 600;
@@ -1616,6 +1659,34 @@ button {
   cursor: grab;
   user-select: none;
   z-index: 2;
+}
+
+.cue-wave-status {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--panel);
+  font-family: var(--font-mono);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-align: center;
+  pointer-events: none;
+}
+
+.cue-wave-status.is-error {
+  pointer-events: auto;
+  background: rgba(20, 20, 20, 0.78);
+}
+
+.deck-note .btn,
+.cue-wave-status .btn {
+  min-height: 24px;
 }
 
 .cue-flag.is-drag {

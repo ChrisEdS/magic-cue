@@ -43,6 +43,20 @@ const pending = new Map<
   { resolve: (value: ComputedWaveform) => void; reject: (error: Error) => void }
 >();
 
+/**
+ * Browsers cap AudioContexts. Opening and closing one per track made later
+ * waveforms stay black after a few skips.
+ */
+let decodeContext: AudioContext | null = null;
+
+async function waveformContext(): Promise<AudioContext> {
+  if (!decodeContext || decodeContext.state === "closed") {
+    decodeContext = new AudioContext();
+  }
+  if (decodeContext.state === "suspended") await decodeContext.resume().catch(() => undefined);
+  return decodeContext;
+}
+
 function failPending(error: Error) {
   for (const request of pending.values()) request.reject(error);
   pending.clear();
@@ -130,15 +144,14 @@ async function computeOffThread(
 }
 
 async function decodeWaveformBands(bytes: ArrayBuffer): Promise<LoadedWaveform | null> {
-  const context = new AudioContext();
+  if (!(bytes.byteLength > 0)) return null;
   try {
-    if (context.state === "suspended") await context.resume().catch(() => undefined);
+    const context = await waveformContext();
     const audio = await context.decodeAudioData(bytes.slice(0));
+    if (!(audio.duration > 0) || audio.length === 0) return null;
     return await computeOffThread(channelsOf(audio), audio.sampleRate, audio.duration);
   } catch {
     return null;
-  } finally {
-    await context.close().catch(() => undefined);
   }
 }
 
@@ -160,9 +173,18 @@ export function loadWaveformBands(
   return job;
 }
 
+/** Drop one source so Retry can decode it again. */
+export function forgetWaveform(key: string) {
+  cache.delete(key);
+}
+
 /** Tests only: drop a failed or stale cache entry. */
 export function clearWaveformCache() {
   cache.clear();
+  if (decodeContext && decodeContext.state !== "closed") {
+    void decodeContext.close().catch(() => undefined);
+  }
+  decodeContext = null;
 }
 
 export async function readAudioSource(src: string): Promise<ArrayBuffer> {

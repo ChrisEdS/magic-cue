@@ -25,6 +25,17 @@ export function deriveLiveWorkQueue(snapshot: WorkQueueSnapshot): Omit<LiveWorkQ
   return { jobs, magicPlaylistJobs };
 }
 
+/** Keep the live queue readable when many playlist jobs are waiting. */
+export const MAGIC_JOB_LIST_LIMIT = 4;
+
+export function visibleMagicJobs<T>(jobs: readonly T[], limit = MAGIC_JOB_LIST_LIMIT): {
+  shown: readonly T[];
+  hidden: number;
+} {
+  if (jobs.length <= limit) return { shown: jobs, hidden: 0 };
+  return { shown: jobs.slice(0, limit), hidden: jobs.length - limit };
+}
+
 export function useLiveWorkQueue(): LiveWorkQueue {
   const snapshot = useSyncExternalStore(
     subscribeWorkQueue,

@@ -16,6 +16,7 @@ import {
   readStickBeatGrid,
   readStickBeatGridDetail,
   readStickHotCues,
+  readStickWaveform,
   rekordboxTrackId,
   saveStickAnalyzedGrid,
   restoreStickHotCues,
@@ -993,6 +994,37 @@ test("a grid-only session write does not need a cue change", async () => {
   );
   assert.deepEqual(await readStickBeatGrid(root, 0x1506b), nextGrid);
   assert.deepEqual(await readStickHotCues(root, 0x1506b), []);
+});
+
+test("the stick waveform comes from ANLZ PWV, not from the audio file", async () => {
+  const dat = new MemoryFile("ANLZ0000.DAT", validAnalysisFile());
+  const root = stickWith(dat);
+  const track = root.dirs.get("PIONEER")?.dirs.get("USBANLZ")?.dirs.get("P045")?.dirs.get("0001506B");
+  assert.ok(track);
+  const payload = Uint8Array.from([127, 0, 0, 0, 64, 0]);
+  const pwv7 = new Uint8Array(24 + payload.length);
+  const view = new DataView(pwv7.buffer);
+  pwv7.set(ascii("PWV7"), 0);
+  view.setUint32(4, 24, false);
+  view.setUint32(8, pwv7.length, false);
+  view.setUint32(12, 3, false);
+  view.setUint32(16, 2, false);
+  view.setUint32(20, 150 << 16, false);
+  pwv7.set(payload, 24);
+  const body = pwv7;
+  const twoEx = new Uint8Array(28 + body.length);
+  const file = new DataView(twoEx.buffer);
+  twoEx.set(ascii("PMAI"), 0);
+  file.setUint32(4, 28, false);
+  file.setUint32(8, twoEx.length, false);
+  twoEx.set(body, 28);
+  track.files.set("ANLZ0000.2EX", new MemoryFile("ANLZ0000.2EX", twoEx));
+  const wave = await readStickWaveform(root, 0x1506b);
+  assert.ok(wave);
+  assert.equal(wave.bands.low.length, 2);
+  assert.equal(wave.bands.low[0], 1);
+  assert.equal(wave.bands.mid[1], Math.fround(64 / 127));
+  assert.equal(wave.durationMs, (2 / 150) * 1000);
 });
 
 test("restore refuses cues that another app wrote after Magic Cue", async () => {

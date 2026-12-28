@@ -71,6 +71,7 @@ import {
   readStickBeatGrid,
   readStickHotCues,
   readStickPhrases,
+  readStickWaveform,
   restoreStickHotCues,
 } from "@/lib/stick-cues";
 import { cueRestoreMessageKey, cueWriteMessageKey } from "@/lib/cue-write-status";
@@ -88,7 +89,7 @@ import { resolveStickFile } from "@/lib/stick-session";
 import { QUANTIZE_STORAGE_KEY, readLocal, writeLocal } from "@/lib/storage-keys";
 import { desktopVolumeName, volumeFileUrl } from "@/lib/stick-volume-client";
 import { isSafeVolumeName } from "@/lib/stick-volumes";
-import { loadWaveformBands, readAudioSource, type LoadedWaveform } from "@/lib/waveform-load";
+import { forgetWaveform, loadWaveformBands, readAudioSource, type LoadedWaveform } from "@/lib/waveform-load";
 import {
   WAVE_ZOOM_MIN,
   boxInWindow,
@@ -97,6 +98,7 @@ import {
   fractionOfTime,
   timeFromFraction,
   trackLead,
+  cueFlagShift,
   waveformLoudest,
   waveformWindow,
   windowRatio,
@@ -352,6 +354,10 @@ export function CueDeck({
   const [audioError, setAudioError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [wave, setWave] = useState<LoadedWaveform | null>(null);
+  const [waveState, setWaveState] = useState<"idle" | "loading" | "ready" | "error">("loading");
+  const [cuesMissing, setCuesMissing] = useState(false);
+  const [loadTick, setLoadTick] = useState(0);
+  const [waveTick, setWaveTick] = useState(0);
   const [beats, setBeats] = useState<AnlzBeat[] | null>(null);
   const [liveBeats, setLiveBeats] = useState<AnlzBeat[] | null>(null);
   const [phrases, setPhrases] = useState<AnlzPhrase[] | null>(null);
@@ -410,6 +416,18 @@ export function CueDeck({
   });
   const shownCuesRef = useRef<AnlzCue[]>([]);
 
+  const retryDeckLoad = () => {
+    if (src) forgetWaveform(src);
+    setLoading(true);
+    setAudioError(false);
+    setCuesMissing(false);
+    setNote(null);
+    setSrc(null);
+    setWave(null);
+    setWaveState("loading");
+    setLoadTick((tick) => tick + 1);
+  };
+
   useEffect(() => {
     return () => {
       saveCuePadHistory(track.filePath, {
@@ -442,9 +460,16 @@ export function CueDeck({
         else setBeats((current) => current ?? sessionGrid);
         if (cues) {
           setHotCues(cues);
+          setCuesMissing(false);
           if (cached) setManual(cloneCueList(cached.cues));
-        } else if (cached) {
-          setManual(cloneCueList(cached.cues));
+        } else if (pdbId) {
+          setHotCues([]);
+          setCuesMissing(true);
+          if (cached) setManual(cloneCueList(cached.cues));
+        } else {
+          setHotCues([]);
+          setCuesMissing(false);
+          if (cached) setManual(cloneCueList(cached.cues));
         }
         const phraseGrid = sessionGrid?.length ? sessionGrid : grid;
         const phraseList =
@@ -480,18 +505,40 @@ export function CueDeck({
     };
     // Cue-scan updates replace the track object; reload only when the file changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root, track.id, track.filePath]);
+  }, [root, track.id, track.filePath, loadTick]);
 
   useEffect(() => {
-    if (!src) return;
     let cancelled = false;
-    void loadWaveformBands(src, () => readAudioSource(src)).then((loaded) => {
-      if (!cancelled) setWave(loaded);
-    });
+    const pdbId = pdbIdOf(track);
+    void (async () => {
+      if (pdbId) {
+        try {
+          const fromStick = await readStickWaveform(root, pdbId, track.filePath);
+          if (cancelled) return;
+          if (fromStick) {
+            setWave(fromStick);
+            setWaveState("ready");
+            return;
+          }
+        } catch {
+          /* audio decode stays the fallback */
+        }
+      }
+      if (!src) {
+        if (!cancelled && audioError) setWaveState("error");
+        return;
+      }
+      const loaded = await loadWaveformBands(src, () => readAudioSource(src));
+      if (cancelled) return;
+      setWave(loaded);
+      setWaveState(loaded ? "ready" : "error");
+    })();
     return () => {
       cancelled = true;
     };
-  }, [src]);
+    // Cue-scan updates replace the track object; reload only when the file changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, track.id, track.filePath, src, waveTick, audioError]);
 
   useEffect(() => {
     const onEject = () => {
@@ -1344,17 +1391,33 @@ export function CueDeck({
         {span > 0 ? (
           <span className="cue-playhead" style={{ left: `${Math.min(100, Math.max(0, playFrac * 100))}%` }} />
         ) : null}
-        {shownCues.map((cue) => {
-          const left = fractionOfTime(cue.timeMs / 1000, span) * 100;
-          if (left < 0 || left > 100) return null;
-          return (
-            <span
-              key={`ov-${cue.slot}`}
-              className="cue-overview-flag"
-              style={{ left: `${left}%`, background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0] }}
-            />
-          );
-        })}
+        {span > 0
+          ? shownCues.map((cue) => {
+              const left = fractionOfTime(cue.timeMs / 1000, span) * 100;
+              if (left < 0 || left > 100) return null;
+              return (
+                <span
+                  key={`ov-${cue.slot}`}
+                  className="cue-overview-mark"
+                  style={{ left: `${left}%` }}
+                >
+                  <span
+                    className="cue-overview-tick"
+                    style={{ background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0] }}
+                  />
+                  <span
+                    className="cue-overview-flag"
+                    style={{
+                      background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0],
+                      transform: `translateX(${cueFlagShift(left / 100)})`,
+                    }}
+                  >
+                    {PADS[cue.slot] ?? String(cue.slot)}
+                  </span>
+                </span>
+              );
+            })
+          : null}
       </div>
 
       <div
@@ -1375,24 +1438,55 @@ export function CueDeck({
         {span > 0 && playInZoom >= 0 && playInZoom <= 1 ? (
           <span className="cue-playhead" style={{ left: `${playInZoom * 100}%` }} />
         ) : null}
-        {shownCues.map((cue) => {
-          const left = windowRatio(fractionOfTime(cue.timeMs / 1000, span), win);
-          if (left < 0 || left > 1) return null;
-          return (
-            <span
-              key={`wave-${cue.slot}`}
-              data-cue-slot={cue.slot}
-              className={["cue-flag", dragSlot === cue.slot ? "is-drag" : ""].filter(Boolean).join(" ")}
-              style={{
-                left: `${left * 100}%`,
-                background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0],
+        {waveState === "loading" ? <p className="cue-wave-status">{t("deck.waveLoading")}</p> : null}
+        {waveState === "error" ? (
+          <p className="cue-wave-status is-error">
+            {t("deck.waveFailed")}
+            <button
+              type="button"
+              className="btn"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (src) forgetWaveform(src);
+                setWave(null);
+                setWaveState("loading");
+                setWaveTick((tick) => tick + 1);
               }}
-              data-tooltip={t("deck.tip.flag", { letter: PADS[cue.slot] ?? String(cue.slot) })}
             >
-              {PADS[cue.slot] ?? String(cue.slot)}
-            </span>
-          );
-        })}
+              {t("library.stick.retry")}
+            </button>
+          </p>
+        ) : null}
+        {span > 0
+          ? shownCues.map((cue) => {
+              const left = windowRatio(fractionOfTime(cue.timeMs / 1000, span), win);
+              if (left < 0 || left > 1) return null;
+              return (
+                <span
+                  key={`wave-${cue.slot}`}
+                  className="cue-mark"
+                  style={{ left: `${left * 100}%` }}
+                >
+                  <span
+                    className="cue-flag-stem"
+                    style={{ background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0] }}
+                  />
+                  <span
+                    data-cue-slot={cue.slot}
+                    className={["cue-flag", dragSlot === cue.slot ? "is-drag" : ""].filter(Boolean).join(" ")}
+                    style={{
+                      background: CUE_COLORS[cue.slot] ?? CUE_COLORS[0],
+                      transform: `translateX(${cueFlagShift(left)})`,
+                    }}
+                    data-tooltip={t("deck.tip.flag", { letter: PADS[cue.slot] ?? String(cue.slot) })}
+                  >
+                    {PADS[cue.slot] ?? String(cue.slot)}
+                  </span>
+                </span>
+              );
+            })
+          : null}
       </div>
 
       <div className="phrase-band" aria-label={t("deck.phaseAria")}>
@@ -1723,16 +1817,47 @@ export function CueDeck({
         </CueTip>
       </div>
 
-      <div className="deck-status">
+      <div className="deck-status" aria-live="polite">
         {loading && !src && !audioError ? <p className="deck-note">{t("deck.loading")}</p> : null}
-        {audioError ? <p className="deck-note">{t("deck.noAudio")}</p> : null}
+        {audioError ? (
+          <p className="deck-note">
+            {t("deck.noAudio")}{" "}
+            <button
+              type="button"
+              className="btn"
+              onClick={retryDeckLoad}
+            >
+              {t("library.stick.retry")}
+            </button>
+          </p>
+        ) : null}
+        {cuesMissing && !loading ? (
+          <p className="deck-note">
+            {t("deck.cuesMissing")}{" "}
+            <button type="button" className="btn" onClick={retryDeckLoad}>
+              {t("library.stick.retry")}
+            </button>
+          </p>
+        ) : null}
         {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
         {gridDirty ? <p className="deck-note">{t("deck.gridSetOnly")}</p> : null}
         {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
         {uiMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
         {uiMode === "phase" && dirty ? <p className="deck-note">{t("deck.phaseClearsEH")}</p> : null}
         {uiMode === "learn" && !overlay.length ? <p className="deck-note">{t("deck.learnEmpty")}</p> : null}
-        {note ? <p className="deck-note">{note}</p> : null}
+        {note ? (
+          <p className="deck-note">
+            {note}
+            {note === t("deck.loadFailed") ? (
+              <>
+                {" "}
+                <button type="button" className="btn" onClick={retryDeckLoad}>
+                  {t("library.stick.retry")}
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
       </div>
 
       <div className="pad-bank" aria-label={t("deck.pads")}>
