@@ -1,68 +1,90 @@
 # Magic Cue
 
-Lokale Next.js-App für **rekordbox-USB-Sticks**. Sie liest Phrasen und Beatgrids, die rekordbox schon in den ANLZ-Dateien abgelegt hat, und schreibt Hot Cues zurück auf den Stick.
+Lokale App für rekordbox-USB-Sticks: sie liest Phrasen und Beatgrids aus den ANLZ-Dateien und schreibt Hot Cues A–H zurück auf den Stick.
 
-Local Next.js app for **rekordbox USB sticks**. It reads phrases and beat grids already stored in ANLZ files, then writes hot cues back onto the stick.
+[![Version](https://img.shields.io/badge/version-0.2.10-blue)](https://github.com/ChrisEdS/magic-cue)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
+[![Build](https://img.shields.io/badge/build-TODO-lightgrey)](#)
 
-Kein generisches DJ-Programm. Die CDJ sieht die Cues erst nach **Sichern**.
+Aktuelle Version im Repo: `0.2.10`. Das neueste GitHub-Release ist `0.2.9`. Eine `LICENSE`-Datei liegt nicht im Repo; `package.json` nennt MIT. CI-Badges: `[TODO]`.
 
-Not a generic DJ app. The CDJ sees the cues only after **Save**.
+## Features
 
-## Deck
+- **Stick lesen:** Playlists, History, Waveform, Phrasen und Beatgrid aus `PIONEER/rekordbox/export.pdb` und den ANLZ-Dateien.
+- **Hot Cues setzen:** Hand, Phase (A–D), Mix, Out und eine gelernte Karte; ohne Phrasen in der Analyse schreibt Magic Cue nichts.
+- **Sicher schreiben:** **Sichern** bzw. **Sitzung schreiben** legt zuerst `MagicCue-Backup/` an; der CDJ sieht die Cues erst danach.
+- **Bibliothek im Batch:** Filter nach Name, Playlist/History und Cue-Stand; Fehlend oder Ersetzen für Phase, Mix, Out und Lern.
+- **Desktop auf dem Mac:** gemountete Pioneer-Volumes, Auswerfen und Reparieren ohne Browser-Ordnerdialog.
 
-- **Hand** (Standard): die Pads, die schon auf dem Stick liegen.
-- **Phase**: A–D = Start, Mix-in, Drop, Outro. E–H bleiben zu.
-- **Mix**: Mix-in und Abschnitte auf A–H. Früher Einstieg.
-- **Out**: späterer Mix und Abschnittsenden auf A–H.
-- **Lern**: die Karte, die Magic Cue aus vorhandenen Cues gelernt hat. Nur sichtbar, wenn eine Karte da ist. Offset wie Mix.
+## Voraussetzungen
 
-Die Phasenleiste zeigt Rolle und Takte. Klick springt dorthin, Shift+Klick setzt ein Pad. Leichte Beatgrid-Striche liegen über der Leiste. Waveform: Zoom (Mausrad oder +/−), Follow, Quantize (Taste Q).
+**Aus dem Quellcode**
 
-Klick auf ein Pad, Taste **1–8** oder ein Flag ohne Ziehen startet die Wiedergabe an diesem Cue. Ziehen verschiebt den Cue. Shift oder Rechtsklick löscht. **⌘Z / Strg+Z** macht die letzte Pad-Änderung rückgängig, **⌘⇧Z** wiederholt sie.
+- Node.js `>=20.9.0` (Vorgabe von Next.js `16.4.6`; im Repo ist keine eigene Node-Version festgeschrieben)
+- npm (Lockfile-Version 3)
+- rekordbox-USB-Stick mit analysierten Titeln (`PIONEER/rekordbox/export.pdb` oder `.PIONEER/rekordbox/export.pdb`)
+- Zum Schreiben: rekordbox geschlossen, Schreibrecht auf dem Stick, freier Platz für das Backup
 
-CUEPRINT-Tooltips an Pads, Modi und Aktionen. Sprache **DE / EN** oben rechts.
+**Browser-Modus**
 
-## Bibliothek
+- Chrome oder Edge mit File System Access (`showDirectoryPicker`)
+- Seite nur über `http://127.0.0.1:4328` oder `http://localhost:4328`
 
-Stick über die gemounteten Pioneer-Volumes (Mac, lokaler Server) oder über den Ordner-Dialog (Chrome/Edge: ganzer Stick oder `PIONEER`, nicht einen Musik-Unterordner).
+**Desktop-Client**
 
-Filter: Name, Playlists/History, Cue-Stand (alle / ohne Cues / fertig).
+- Fertige Releases: macOS Apple Silicon (`MagicCue-<version>-mac-arm64.zip` bzw. `.dmg`)
+- Pakete selbst bauen: macOS, Windows oder Linux auf dem jeweiligen System; `desktop/package.json` zieht Electron `^39.2.7` und electron-builder `^26.0.12`
+- Automatische Volume-Liste, Auswerfen und Reparieren: nur macOS (`/Volumes`, `diskutil`)
 
-Batch **Fehlend** oder **Ersetzen**, jeweils Phase / Mix / Out, und **Lern** sobald eine Karte existiert:
+## Installation
 
-- gefilterte Bibliotheksansicht (jeder Titel nur einmal)
-- Playlist-Zeile
-- offene Playlist, inklusive Titelauswahl
+### Desktop (macOS, Apple Silicon)
 
-**Von Cues lernen** im Menü `···` baut die Karte aus Titeln mit Cues, Phrasen und Grid.
-
-Ohne Phrasen in der rekordbox-Analyse schreibt Magic Cue nichts.
-
-## Start
-
-```bash
-npm install
-npm run dev
-```
-
-Dann [http://127.0.0.1:4328](http://127.0.0.1:4328). Produktion lokal: `npm run build` und `npm start` (gleicher Host und Port).
-
-## Desktop
-
-Die Release-Assets sind der Desktop-Client: Electron-Hülle um denselben lokalen Server (Port 4328), damit Pioneer-Volumes, Auswerfen und Reparieren ohne Browser-Ordnerdialog gehen.
-
-macOS (Apple Silicon): am einfachsten `MagicCue-<version>-mac-arm64.zip` von [Releases](https://github.com/ChrisEdS/magic-cue/releases) — entpacken und `Magic Cue.app` nach `/Applications` kopieren. Prefer the ZIP: unzip, then copy the app to Applications. Die `.dmg` ist dasselbe: **zuerst nach Programme kopieren**, nicht von der Disk-Image starten.
-
-Ohne Developer ID und ohne Notarisierung. Nach einem Chrome-/GitHub-Download kann Gatekeeper die App als beschädigt blockieren (vor allem direkt von der DMG). Dann, nachdem die App in Programme liegt:
+1. `MagicCue-<version>-mac-arm64.zip` von [Releases](https://github.com/ChrisEdS/magic-cue/releases) laden. Die ZIP ist der einfachere Weg nach einem Browser-Download.
+2. Entpacken und `Magic Cue.app` nach `/Applications` kopieren. Die App nicht von der DMG starten.
+3. Falls Gatekeeper die unsignierte App blockiert, nachdem sie in Programme liegt:
 
 ```bash
 xattr -cr "/Applications/Magic Cue.app"
 codesign --force --deep --sign - "/Applications/Magic Cue.app"
 ```
 
-`xattr` auf der nur-lesbaren DMG schlägt fehl. Do not run those commands on the app while it is still on the disk image.
+`xattr` auf der nur lesbaren DMG schlägt fehl. Die Builds haben keine Apple Developer ID und sind nicht notarisiert.
 
-Windows-Installer und Linux-AppImage entstehen auf dem jeweiligen System:
+### Aus dem Quellcode
+
+1. Repository klonen und Abhängigkeiten installieren:
+
+```bash
+git clone https://github.com/ChrisEdS/magic-cue.git
+cd magic-cue
+npm install
+```
+
+2. Entwicklungsserver starten:
+
+```bash
+npm run dev
+```
+
+3. [http://127.0.0.1:4328](http://127.0.0.1:4328) öffnen.
+
+Produktion lokal, gleicher Host und Port:
+
+```bash
+npm run build
+npm start
+```
+
+### Desktop-Paket selbst bauen
+
+Im Repo-Root (baut zuerst den Next-Standalone-Server):
+
+```bash
+npm run desktop:pack
+```
+
+Oder im Desktop-Ordner:
 
 ```bash
 cd desktop
@@ -70,21 +92,120 @@ npm install
 npm run dist
 ```
 
-`npm run desktop:pack` im Repo-Root macht dasselbe. Die Pakete sind unsigniert, bis ein Developer-ID- bzw. Windows-Zertifikat an electron-builder übergeben wird.
+Artefakte landen in `desktop/dist/`. macOS: ZIP und DMG. Windows: NSIS-Installer. Linux: AppImage. Die Pakete bleiben unsigniert, bis electron-builder ein Developer-ID- bzw. Windows-Zertifikat erhält. `[TODO]`: Zertifikate und CI für Releases.
 
-## Schreiben
+## Konfiguration
 
-**Sichern** schreibt Hot Cues A–H in die ANLZ-Dateien. Vorher kopiert Magic Cue das Original nach `MagicCue-Backup/` auf dem Stick. Undo holt die Datei aus `MagicCue-Backup/` vom letzten Write. Ein Level: das Backup ist der Stand vor dem letzten Schreiben, keine History.
+Magic Cue braucht keine `.env`-Datei. Der Server bindet fest an `127.0.0.1` und Port `4328` (`package.json`: `next dev -p 4328 -H 127.0.0.1`).
 
-Nach einem Playlist- oder Bibliotheks-Batch erscheint **Schreibvorgang rückgängig** und stellt genau diese Dateien wieder her.
+| Variable | Wo | Bedeutung |
+| --- | --- | --- |
+| `MAGIC_CUE_PORT` | Desktop (`desktop/electron/main.cjs`) | Port des eingebetteten Servers, Standard `4328` |
+| `MAGIC_CUE_STANDALONE` | Desktop-Build (`next.config.ts`) | `1` erzeugt den Standalone-Build nach `.next-standalone` |
+| `MAGIC_CUE_DESKTOP` | vom Electron-Prozess gesetzt | kennzeichnet den Desktop-Server |
+| `MAGIC_CUE_VERSION` | vom Electron-Prozess gesetzt | App-Version für den Server |
 
-## Nicht in dieser Version
+Sprache: **DE / EN** oben rechts. Gespeichert in Cookie und `localStorage` unter `magic-cue-lang`.
+
+Weitere Browser-Schlüssel (keine Datei zum Editieren):
+
+- `magic-cue-quantize` — Quantize an/aus
+- `magic-cue-learned` — gelernte Cue-Karte
+- `magic-cue.stickVolume` — zuletzt gewähltes Pioneer-Volume
+- `magic-cue-session-drafts` — ungesicherte Cue-Entwürfe der Sitzung (`sessionStorage`)
+
+Auf dem Stick:
+
+- `MagicCue-Backup/` — Stand vor dem letzten Schreiben (eine Stufe, keine History)
+- `.stick-write.lock` — gemeinsame Sperre mit SETBUILDER
+
+## Nutzung
+
+### Minimales Beispiel
+
+1. rekordbox schließen, Stick einstecken.
+2. App öffnen: Desktop verbindet gemountete Pioneer-Volumes; im Browser **Stick wählen** bzw. **Ordner wählen** und den ganzen Stick oder `PIONEER` öffnen, keinen Musik-Unterordner.
+3. Playlist öffnen, Titel wählen.
+4. Modus **Mix**, **Out** oder **Phase** wählen, Pads prüfen.
+5. **Sichern** bestätigen. Erst dann liegen die Hot Cues in den ANLZ-Dateien.
+
+Ohne Phrasen oder Beatgrid in der rekordbox-Analyse setzt Magic Cue keine automatischen Cues.
+
+### Deck
+
+- **Hand** (Standard): Pads, die schon auf dem Stick liegen.
+- **Phase:** A–D = Start, Mix-in, Drop, Outro. E–H bleiben zu; Sichern leert E–H.
+- **Mix:** Mix-in und Abschnitte auf A–H, früher Einstieg.
+- **Out:** späterer Mix und Abschnittsenden auf A–H.
+- **Lern:** gelernte Karte, nur sichtbar wenn eine Karte existiert. Offset wie Mix.
+
+Phasenleiste: Klick springt, Shift+Klick setzt ein Pad. Waveform: Zoom mit Mausrad oder `+`/`−`, Follow, Quantize mit `Q`. Leertaste spielt oder pausiert. `←`/`→` springt einen Takt. Klick auf Pad, Taste `1`–`8` oder Flag ohne Ziehen startet die Wiedergabe am Cue. Ziehen verschiebt. Shift oder Rechtsklick löscht. `⌘Z` / `Strg+Z` macht die letzte Pad-Änderung rückgängig, `⌘⇧Z` wiederholt sie. `↑`/`K` und `↓`/`J` wechseln den Titel in der offenen Playlist. `/` fokussiert den Filter.
+
+Änderungen bleiben in der Sitzung, bis du **Sichern** (ein Titel) oder **Sitzung schreiben** (alle ungesicherten Titel) ausführst. **Zurück** holt die Hot Cues dieses Titels aus `MagicCue-Backup/`.
+
+### Bibliothek im Batch
+
+Filter: Name, Playlists/History, Cue-Stand (alle / ohne Cues / fertig).
+
+Im Menü `···`:
+
+- **Vom Stick lesen** — Hot Cues einlesen
+- **Fehlende mit Mix / Out / Phase / Lern** — nur Titel ohne Cues
+- **Alle auf Mix / Out / Phase / Lern** — vorhandene Pads ersetzen
+- **Von Cues lernen** — Karte aus Titeln mit Cues, Phrasen und Grid
+
+Batch geht auf der gefilterten Bibliothek (jeder Titel einmal), in der Playlist-Zeile und in der offenen Playlist inklusive Titelauswahl. Danach stellt **Schreibvorgang rückgängig** genau diese Dateien wieder her.
+
+Desktop auf dem Mac: **Auswerfen** und **Reparieren**. Ungesicherte Cues blockieren das Auswerfen.
+
+### Nicht in dieser Version
 
 Memory Cues, Loop Cues, Beatgrid-Reparatur, mehrstufige Backup-History, Learn-Regel-Editor Pad für Pad.
 
-## Tests
+## Architektur / Aufbau
+
+```text
+src/app/           Next.js App Router, eine Seite, lokale API unter /api/desktop/*
+src/components/    UI: Bibliothek, Deck, Dialoge
+src/lib/           Stick, PDB, ANLZ, Cue-Regeln, Schreibschutz, i18n
+desktop/           Electron-Hülle, Standalone-Build, electron-builder
+scripts/           Test-Loader für node:test
+```
+
+Der Dev- und Produktions-Server lauscht nur lokal. Die Desktop-API (`/api/desktop/volumes`, `/volume`, `/eject`, `/repair`, `/rekordbox`) antwortet nur für `127.0.0.1` und `localhost`. Volume-Liste, Eject und Repair nutzen macOS-Pfade. Schreiben prüft: rekordbox zu, Player-Library-WAL ruhig, `.stick-write.lock` frei, ANLZ unbeschädigt.
+
+Weitere Einstiege: [docs/QUICKSTART.md](docs/QUICKSTART.md), [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Troubleshooting
+
+**Kein rekordbox-Stick erkannt**  
+Stick einstecken. Im Browser den ganzen Stick oder `PIONEER` wählen, nicht `Contents` oder einen anderen Musikordner. Magic Cue sucht `PIONEER/rekordbox/export.pdb` und `.PIONEER/rekordbox/export.pdb`.
+
+**Ordner-Dialog geht nicht auf**  
+Chrome oder Edge verwenden, die Seite über `http://127.0.0.1:4328` öffnen, **Ordner wählen** erneut klicken. Auf dem Mac ist der Desktop-Client der Weg ohne Dialog.
+
+**Schreiben verweigert: rekordbox offen, Stick belegt oder gesperrt**  
+rekordbox schließen. Warten, bis SETBUILDER oder ein zweites Magic-Cue-Fenster fertig ist. Stick neu laden, wenn die Cues auf dem Stick sich geändert haben.
+
+**ANLZ abgeschnitten, beschädigt oder ohne Hot-Cue-Feld**  
+Nichts wird geschrieben. Stick in rekordbox neu exportieren; fehlt das Hot-Cue-Feld, den Titel in rekordbox einmal mit einem Hot Cue exportieren.
+
+**Port 4328 belegt / macOS blockiert die App**  
+Anderen Dev-Server oder die zweite Magic-Cue-Instanz beenden. Nach dem Kopieren nach `/Applications` die Gatekeeper-Befehle oben ausführen.
+
+**Desktop startet nicht (Windows/Linux-Volume-Liste leer)**  
+Automatisches Mounten gilt nur für macOS. Im Browser oder in der App den Stick-Ordner wählen. `[TODO]`: Volume-Liste für Windows und Linux.
+
+## Beitragen (Contributing)
+
+Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem Pull Request:
 
 ```bash
 npx tsc --noEmit
 npm test
+npm run lint
 ```
+
+## Lizenz
+
+MIT laut `package.json` und `desktop/package.json`. Es gibt keine `LICENSE`-Datei im Repository und GitHub erkennt keine Lizenz. `[TODO]`: `LICENSE` mit MIT-Text ergänzen. Siehe [MIT License](https://opensource.org/licenses/MIT).
