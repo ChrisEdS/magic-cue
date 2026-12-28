@@ -12,6 +12,7 @@ Aktuelle Version im Repo: `0.2.11`. Das neueste GitHub-Release ist `0.2.11`. Ein
 
 - **Stick lesen:** Playlists, History, Waveform, Phrasen und Beatgrid aus `PIONEER/rekordbox/export.pdb` und den ANLZ-Dateien.
 - **Hot Cues setzen:** Hand, Phase (A–D), Mix, Out und eine gelernte Karte; ohne Phrasen in der Analyse schreibt Magic Cue nichts.
+- **Beatgrid ändern:** GRID öffnet Schieben, Beat 1, Snap, Tempo halbieren/verdoppeln und Zurücksetzen. Die Änderung bleibt in der Sitzung, bis **Sichern**. Analyse aus der Audiodatei ist nicht enthalten.
 - **Sicher schreiben:** **Sichern** bzw. **Sitzung schreiben** legt zuerst `MagicCue-Backup/` an; der CDJ sieht die Cues erst danach.
 - **Bibliothek im Batch:** Filter nach Name, Playlist/History und Cue-Stand; Fehlend oder Ersetzen für Phase, Mix, Out und Lern.
 - **Desktop auf dem Mac:** gemountete Pioneer-Volumes, Auswerfen und Reparieren ohne Browser-Ordnerdialog.
@@ -139,9 +140,9 @@ Ohne Phrasen oder Beatgrid in der rekordbox-Analyse setzt Magic Cue keine automa
 - **Out:** späterer Mix und Abschnittsenden auf A–H.
 - **Lern:** gelernte Karte, nur sichtbar wenn eine Karte existiert. Offset wie Mix.
 
-Phasenleiste: Klick springt, Shift+Klick setzt ein Pad. Waveform: Zoom mit Mausrad oder `+`/`−`, Follow, Quantize mit `Q`. Leertaste spielt oder pausiert. `←`/`→` springt einen Takt. Klick auf Pad, Taste `1`–`8` oder Flag ohne Ziehen startet die Wiedergabe am Cue. Ziehen verschiebt. Shift oder Rechtsklick löscht. `⌘Z` / `Strg+Z` macht die letzte Pad-Änderung rückgängig, `⌘⇧Z` wiederholt sie. `↑`/`K` und `↓`/`J` wechseln den Titel in der offenen Playlist. `/` fokussiert den Filter.
+Phasenleiste: Klick springt, Shift+Klick setzt ein Pad. Waveform: Zoom mit Mausrad oder `+`/`−`, Follow, Quantize mit `Q`. **GRID** öffnet die Beatgrid-Werkzeuge: `«`/`»` 10 ms, `‹`/`›` 1 ms, Beat 1 hier, Schlag auf den Playhead, Tempo halbieren oder verdoppeln, Raster zurück. Bei offenem GRID schiebt Ziehen auf der Waveform das Raster; ein Klick sucht weiter. Leertaste spielt oder pausiert. `←`/`→` springt einen Takt. Klick auf Pad, Taste `1`–`8` oder Flag ohne Ziehen startet die Wiedergabe am Cue. Ziehen verschiebt. Shift oder Rechtsklick löscht. `⌘Z` / `Strg+Z` macht die letzte Pad-Änderung rückgängig, `⌘⇧Z` wiederholt sie. `↑`/`K` und `↓`/`J` wechseln den Titel in der offenen Playlist. `/` fokussiert den Filter.
 
-Änderungen bleiben in der Sitzung, bis du **Sichern** (ein Titel) oder **Sitzung schreiben** (alle ungesicherten Titel) ausführst. **Zurück** holt die Hot Cues dieses Titels aus `MagicCue-Backup/`.
+Änderungen bleiben in der Sitzung, bis du **Sichern** (ein Titel) oder **Sitzung schreiben** (alle ungesicherten Titel) ausführst. **Zurück** holt Hot Cues und Beatgrid dieses Titels aus `MagicCue-Backup/`.
 
 ### Bibliothek im Batch
 
@@ -156,11 +157,11 @@ Im Menü `···`:
 
 Batch geht auf der gefilterten Bibliothek (jeder Titel einmal), in der Playlist-Zeile und in der offenen Playlist inklusive Titelauswahl. Danach stellt **Schreibvorgang rückgängig** genau diese Dateien wieder her.
 
-Desktop auf dem Mac: **Auswerfen** und **Reparieren**. Ungesicherte Cues blockieren das Auswerfen.
+Desktop auf dem Mac: **Auswerfen** und **Reparieren**. Ungesicherte Cues oder Beatgrids blockieren das Auswerfen.
 
 ### Nicht in dieser Version
 
-Memory Cues, Loop Cues, Beatgrid-Reparatur, mehrstufige Backup-History, Learn-Regel-Editor Pad für Pad.
+Memory Cues, Loop Cues, Beatgrid-Analyse aus der Audiodatei, mehrstufige Backup-History, Learn-Regel-Editor Pad für Pad.
 
 ## Architektur / Aufbau
 

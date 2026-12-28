@@ -13,7 +13,7 @@ codesign --force --deep --sign - "/Applications/Magic Cue.app"
 ```
 
 3. rekordbox schließen, Stick einstecken, Magic Cue starten.
-4. Stick verbinden, Playlist und Titel öffnen, **Mix** oder **Phase** wählen, **Sichern**.
+4. Stick verbinden, Playlist und Titel öffnen, **Mix** oder **Phase** wählen, **Sichern**. Beatgrid bei Bedarf über **GRID** schieben oder die 1 setzen; geschrieben wird ebenfalls erst mit **Sichern**.
 
 ## Aus dem Quellcode
 
@@ -30,6 +30,6 @@ npm run dev
 
 ## Danach
 
-- Ohne **Sichern** bzw. **Sitzung schreiben** sieht der CDJ die neuen Cues nicht.
+- Ohne **Sichern** bzw. **Sitzung schreiben** sieht der CDJ die neuen Cues und das geänderte Beatgrid nicht.
 - Backup liegt unter `MagicCue-Backup/` auf dem Stick.
 - Details: [README.md](../README.md).

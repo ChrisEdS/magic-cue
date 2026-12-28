@@ -1782,6 +1782,14 @@ button {
   padding-top: 0;
 }
 
+.cue-grid-tools {
+  padding-top: 0;
+}
+
+.cue-wave.is-grid {
+  cursor: ew-resize;
+}
+
 .btn[aria-pressed="true"].is-signal,
 .btn[aria-pressed="true"].is-signal:hover:not(:disabled) {
   background: var(--accent);

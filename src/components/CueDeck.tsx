@@ -9,7 +9,31 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { barJump, cuesMatch, snapCueTime, type AnlzBeat, type AnlzCue, type AnlzPhrase } from "@/lib/anlz-cues";
+import {
+  barJump,
+  cuesMatch,
+  phrasesOnGrid,
+  snapCueTime,
+  type AnlzBeat,
+  type AnlzCue,
+  type AnlzPhrase,
+} from "@/lib/anlz-cues";
+import {
+  GRID_HOLD_DELAY_MS,
+  GRID_HOLD_FIRST_MS,
+  GRID_SLIDE_COARSE_MS,
+  GRID_SLIDE_FINE_MS,
+  cloneGrid,
+  flagGrid,
+  gridBpm,
+  gridDragDeltaMs,
+  gridsEqual,
+  nextGridHoldDelay,
+  reindexPhrases,
+  scaleGridTempo,
+  slideGrid,
+  snapGrid,
+} from "@/lib/beatgrid-edit";
 import { CUE_COLORS } from "@/lib/cue-types";
 import { AppDialog } from "@/components/AppDialog";
 import { CueTip } from "@/components/CueTip";
@@ -329,7 +353,10 @@ export function CueDeck({
   const [loading, setLoading] = useState(true);
   const [wave, setWave] = useState<LoadedWaveform | null>(null);
   const [beats, setBeats] = useState<AnlzBeat[] | null>(null);
+  const [liveBeats, setLiveBeats] = useState<AnlzBeat[] | null>(null);
   const [phrases, setPhrases] = useState<AnlzPhrase[] | null>(null);
+  const [gridOpen, setGridOpen] = useState(false);
+  const [canResetGrid, setCanResetGrid] = useState(false);
   const [hotCues, setHotCues] = useState<AnlzCue[]>([]);
   const [manual, setManual] = useState<AnlzCue[] | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -355,6 +382,14 @@ export function CueDeck({
   const [futureLen, setFutureLen] = useState(() => restoredHistory?.future.length ?? 0);
   const [dragSlot, setDragSlot] = useState<number | null>(null);
   const pendingFlagRef = useRef<{ slot: number; x: number; y: number; moved: boolean } | null>(null);
+  const beatsRef = useRef<AnlzBeat[] | null>(null);
+  const phrasesRef = useRef<AnlzPhrase[] | null>(null);
+  const gridAnchorRef = useRef<AnlzBeat[] | null>(null);
+  const phraseAnchorRef = useRef<AnlzPhrase[] | null>(null);
+  const livePhrasesRef = useRef<AnlzPhrase[] | null>(null);
+  const holdStart = useRef<number | null>(null);
+  const holdTick = useRef<number | null>(null);
+  const gridGrabRef = useRef<{ x: number; moved: boolean; applied: number } | null>(null);
   const dragOriginRef = useRef<AnlzCue[] | null>(null);
   const dragRecordedRef = useRef(false);
   const playRef = useRef<() => void>(() => undefined);
@@ -400,23 +435,40 @@ export function CueDeck({
         else setSrc(url);
         const [grid, cues] = await Promise.all([gridPromise, cuesPromise]);
         if (cancelled) return;
-        if (grid?.length) setBeats(grid);
-        else setBeats((current) => current ?? grid);
+        const cached = getCueDraft(path);
+        setLiveBeats(grid);
+        const sessionGrid = cached?.beats?.length ? cached.beats : grid;
+        if (sessionGrid?.length) setBeats(sessionGrid);
+        else setBeats((current) => current ?? sessionGrid);
         if (cues) {
           setHotCues(cues);
-          const cached = getCueDraft(path);
           if (cached) setManual(cloneCueList(cached.cues));
-        } else {
-          const cached = getCueDraft(path);
-          if (cached) setManual(cloneCueList(cached.cues));
+        } else if (cached) {
+          setManual(cloneCueList(cached.cues));
         }
+        const phraseGrid = sessionGrid?.length ? sessionGrid : grid;
         const phraseList =
-          pdbId && (grid?.length ? grid : null)
-            ? await readStickPhrases(root, pdbId, grid ?? [], path)
+          pdbId && phraseGrid?.length
+            ? await readStickPhrases(root, pdbId, grid?.length ? grid : phraseGrid, path)
             : null;
         if (cancelled) return;
-        if (phraseList?.length) setPhrases(phraseList);
-        else setPhrases((current) => current ?? phraseList);
+        const sessionPhrases = cached?.phrases?.length
+          ? cached.phrases
+          : phraseList && sessionGrid?.length && !gridsEqual(sessionGrid, grid)
+            ? phrasesOnGrid(phraseList, sessionGrid) ?? phraseList
+            : phraseList;
+        livePhrasesRef.current = phraseList;
+        if (sessionGrid?.length && grid?.length && !gridsEqual(sessionGrid, grid)) {
+          gridAnchorRef.current = cloneGrid(grid);
+          phraseAnchorRef.current = phraseList ? phraseList.map((phrase) => ({ ...phrase })) : null;
+          setCanResetGrid(true);
+        } else {
+          gridAnchorRef.current = null;
+          phraseAnchorRef.current = null;
+          setCanResetGrid(false);
+        }
+        if (sessionPhrases?.length) setPhrases(sessionPhrases);
+        else setPhrases((current) => current ?? sessionPhrases);
       } catch {
         if (!cancelled) setNote(t("deck.loadFailed"));
       } finally {
@@ -451,9 +503,18 @@ export function CueDeck({
     return () => window.removeEventListener("setbuilder-stick-will-eject", onEject);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (holdStart.current != null) window.clearTimeout(holdStart.current);
+      if (holdTick.current != null) window.clearTimeout(holdTick.current);
+    };
+  }, []);
+
   const span = duration > 0 ? duration : (wave?.durationMs ?? track.durationMs) / 1000;
   const hasGrid = Boolean(beats && beats.length);
+  const gridDirty = Boolean(beats?.length && liveBeats?.length && !gridsEqual(beats, liveBeats));
   const quantize = quantizeOn && hasGrid;
+  const gridBpmLabel = beats?.length ? gridBpm(beats) : null;
   const magicPass: MagicPass | null = uiMode === "hand" ? null : uiMode;
   const padFrac = useMemo(() => {
     if (!(span > 0)) return 0;
@@ -472,8 +533,9 @@ export function CueDeck({
   const overlayCues = useMemo(() => magicToTrackCues(overlay, (key) => t(key)), [overlay, t]);
   const baseCues = magicPass ? overlayCues : hotCues;
   const shownCues = manual ?? baseCues;
-  const dirty =
+  const cueDirty =
     !cuesMatch(shownCues, hotCues) && (manual != null || !magicPass || overlayCues.length > 0);
+  const dirty = cueDirty || gridDirty;
   const shownCueKey = shownCues
     .map((cue) => `${cue.slot}:${cue.timeMs}:${cue.endMs ?? ""}:${cue.name}`)
     .join("|");
@@ -655,6 +717,8 @@ export function CueDeck({
       redo,
     };
     shownCuesRef.current = shownCues;
+    beatsRef.current = beats;
+    phrasesRef.current = phrases;
   });
 
   const paint = useCallback(() => {
@@ -775,6 +839,94 @@ export function CueDeck({
     seekTo(timeFromFraction(frac, span), snap);
   }
 
+  function rememberGrid() {
+    const marks = beatsRef.current;
+    if (gridAnchorRef.current || !marks?.length) return;
+    gridAnchorRef.current = cloneGrid(marks);
+    phraseAnchorRef.current = phrasesRef.current ? phrasesRef.current.map((phrase) => ({ ...phrase })) : null;
+    setCanResetGrid(true);
+  }
+
+  function applyShownGrid(next: AnlzBeat[], phrasesNext: AnlzPhrase[] | null) {
+    beatsRef.current = next;
+    phrasesRef.current = phrasesNext;
+    setBeats(next);
+    setPhrases(phrasesNext);
+  }
+
+  function shiftShownGrid(deltaMs: number): boolean {
+    const current = beatsRef.current;
+    if (!current?.length || !deltaMs) return false;
+    const next = slideGrid(current, deltaMs);
+    if (!next) return false;
+    rememberGrid();
+    const previousPhrases = phrasesRef.current;
+    const moved = previousPhrases ? phrasesOnGrid(previousPhrases, next) : null;
+    applyShownGrid(next, moved ?? previousPhrases);
+    return true;
+  }
+
+  function replaceShownGrid(next: AnlzBeat[] | null) {
+    const current = beatsRef.current;
+    if (!next?.length || !current?.length || gridsEqual(next, current)) return;
+    rememberGrid();
+    const previousPhrases = phrasesRef.current;
+    const moved = previousPhrases ? reindexPhrases(previousPhrases, next) : null;
+    applyShownGrid(next, moved ?? previousPhrases);
+  }
+
+  function stopHold() {
+    if (holdStart.current != null) window.clearTimeout(holdStart.current);
+    if (holdTick.current != null) window.clearTimeout(holdTick.current);
+    holdStart.current = null;
+    holdTick.current = null;
+  }
+
+  function beginHold(deltaMs: number, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0 || event.currentTarget.disabled) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    stopHold();
+    shiftShownGrid(deltaMs);
+    holdStart.current = window.setTimeout(() => {
+      let holdDelay = GRID_HOLD_FIRST_MS;
+      const fire = () => {
+        shiftShownGrid(deltaMs);
+        holdTick.current = window.setTimeout(fire, holdDelay);
+        holdDelay = nextGridHoldDelay(holdDelay);
+      };
+      fire();
+    }, GRID_HOLD_DELAY_MS);
+  }
+
+  function applyFlag() {
+    const marks = beatsRef.current;
+    if (!marks?.length) return;
+    replaceShownGrid(flagGrid(marks, current * 1000));
+  }
+
+  function applySnap() {
+    const marks = beatsRef.current;
+    if (!marks?.length || !marks[0]) return;
+    const next = snapGrid(marks, current * 1000);
+    if (!next?.[0] || gridsEqual(next, marks)) return;
+    shiftShownGrid(next[0].timeMs - marks[0].timeMs);
+  }
+
+  function applyTempo(factor: 0.5 | 2) {
+    const marks = beatsRef.current;
+    if (!marks?.length) return;
+    replaceShownGrid(scaleGridTempo(marks, factor, current * 1000));
+  }
+
+  function resetGrid() {
+    const anchor = gridAnchorRef.current ?? (liveBeats?.length ? liveBeats : null);
+    if (!anchor) return;
+    applyShownGrid(cloneGrid(anchor), phraseAnchorRef.current ?? livePhrasesRef.current);
+    gridAnchorRef.current = null;
+    phraseAnchorRef.current = null;
+    setCanResetGrid(false);
+  }
+
   function onWavePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const flag = (event.target as HTMLElement).closest("[data-cue-slot]");
     if (flag) {
@@ -789,10 +941,27 @@ export function CueDeck({
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
       return;
     }
+    if (gridOpen && beatsRef.current?.length) {
+      gridGrabRef.current = { x: event.clientX, moved: false, applied: 0 };
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      return;
+    }
     seekFromBox(event.clientX, event.currentTarget, win, true);
   }
 
   function onWavePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const grab = gridGrabRef.current;
+    if (grab && span > 0) {
+      const dx = event.clientX - grab.x;
+      if (!grab.moved && Math.abs(dx) < FLAG_DRAG_PX) return;
+      grab.moved = true;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const visibleMs = win.span * span * 1000;
+      const total = Math.round(gridDragDeltaMs(dx, rect.width, visibleMs));
+      const step = total - grab.applied;
+      if (step !== 0 && shiftShownGrid(step)) grab.applied = total;
+      return;
+    }
     const pending = pendingFlagRef.current;
     if (!pending || !(span > 0)) return;
     if (!pending.moved) {
@@ -815,6 +984,17 @@ export function CueDeck({
   }
 
   function onWavePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const grab = gridGrabRef.current;
+    if (grab) {
+      gridGrabRef.current = null;
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        /* already released */
+      }
+      if (!grab.moved) seekFromBox(event.clientX, event.currentTarget, win, true);
+      return;
+    }
     const pending = pendingFlagRef.current;
     pendingFlagRef.current = null;
     if (!pending) return;
@@ -912,12 +1092,14 @@ export function CueDeck({
       durationMs: track.durationMs,
       requireGrid: Boolean(magicPass),
       beats: beats ?? undefined,
+      expectedLiveBeats: liveBeats ?? undefined,
       phrases: phrases ?? undefined,
     });
   }, [
     beats,
     dirty,
     hotCues,
+    liveBeats,
     liveCueKey,
     loading,
     magicPass,
@@ -936,9 +1118,19 @@ export function CueDeck({
       }
       void (async () => {
         const cues = (await readStickHotCues(root, pdbIdOf(track), track.filePath)) ?? [];
+        const grid = await readStickBeatGrid(root, pdbIdOf(track), track.filePath);
         setHotCues(cues);
+        if (grid?.length) {
+          setLiveBeats(grid);
+          setBeats((current) => (current && !gridsEqual(current, grid) && getCueDraft(track.filePath) ? current : grid));
+        }
         setManual((current) => (current && !cuesMatch(current, cues) ? current : null));
-        if (!getCueDraft(track.filePath)) clearHistory();
+        if (!getCueDraft(track.filePath)) {
+          clearHistory();
+          gridAnchorRef.current = null;
+          phraseAnchorRef.current = null;
+          setCanResetGrid(false);
+        }
         setCanRestore(true);
         setNote(t("deck.saved"));
         onSaved(track.filePath, cues.length > 0);
@@ -965,14 +1157,23 @@ export function CueDeck({
         durationMs: track.durationMs,
         requireGrid: Boolean(magicPass),
         beats: beats ?? undefined,
+        expectedLiveBeats: liveBeats ?? undefined,
         phrases: phrases ?? undefined,
       });
       const result = await saveCueDraft(writable, track.filePath);
       if (result?.status === "written") {
         const cues = (await readStickHotCues(writable, pdbIdOf(track), track.filePath)) ?? [];
+        const grid = await readStickBeatGrid(writable, pdbIdOf(track), track.filePath);
         setHotCues(cues);
+        if (grid?.length) {
+          setLiveBeats(grid);
+          setBeats(grid);
+        }
         setManual(null);
         clearHistory();
+        gridAnchorRef.current = null;
+        phraseAnchorRef.current = null;
+        setCanResetGrid(false);
         setCanRestore(true);
         setNote(t("deck.saved"));
         onSaved(track.filePath, cues.length > 0);
@@ -999,11 +1200,19 @@ export function CueDeck({
       const status = await restoreStickHotCues(writable, pdbId, track.filePath);
       if (status === "restored") {
         const cues = (await readStickHotCues(writable, pdbId, track.filePath)) ?? [];
+        const grid = await readStickBeatGrid(writable, pdbId, track.filePath);
+        const phraseList = grid?.length ? await readStickPhrases(writable, pdbId, grid, track.filePath) : null;
         setHotCues(cues);
+        setLiveBeats(grid);
+        setBeats(grid);
+        setPhrases(phraseList);
         setManual(null);
         clearHistory();
         clearCueDraft(track.filePath);
         clearCuePadHistory(track.filePath);
+        gridAnchorRef.current = null;
+        phraseAnchorRef.current = null;
+        setCanResetGrid(false);
         setCanRestore(false);
         setNote(t("deck.restored"));
         onSaved(track.filePath, cues.length > 0);
@@ -1149,7 +1358,7 @@ export function CueDeck({
       </div>
 
       <div
-        className="cue-wave"
+        className={["cue-wave", gridOpen && hasGrid ? "is-grid" : ""].filter(Boolean).join(" ")}
         ref={waveBoxRef}
         onPointerDown={onWavePointerDown}
         onPointerMove={onWavePointerMove}
@@ -1404,7 +1613,90 @@ export function CueDeck({
             {t("deck.quantize")}
           </button>
         </CueTip>
+        <CueTip text={t("deck.gridPanelTip")}>
+          <button
+            type="button"
+            className={["btn", gridOpen || gridDirty ? "is-signal" : ""].filter(Boolean).join(" ")}
+            aria-pressed={gridOpen}
+            aria-label={t("deck.gridPanel")}
+            disabled={!hasGrid}
+            onClick={() => setGridOpen((open) => !open)}
+          >
+            {t("deck.gridPanel")}
+          </button>
+        </CueTip>
       </div>
+
+      {gridOpen ? (
+        <div className="cue-tools cue-grid-tools" role="group" aria-label={t("deck.gridPanel")}>
+          {(
+            [
+              ["«", -GRID_SLIDE_COARSE_MS, "deck.gridSlideCoarseEarlier"],
+              ["‹", -GRID_SLIDE_FINE_MS, "deck.gridSlideFineEarlier"],
+              ["›", GRID_SLIDE_FINE_MS, "deck.gridSlideFineLater"],
+              ["»", GRID_SLIDE_COARSE_MS, "deck.gridSlideCoarseLater"],
+            ] as const
+          ).map(([glyph, delta, key]) => (
+            <CueTip key={key} text={t(key)}>
+              <button
+                type="button"
+                className="btn"
+                aria-label={t(key)}
+                disabled={!hasGrid}
+                onPointerDown={(event) => beginHold(delta, event)}
+                onPointerUp={stopHold}
+                onPointerCancel={stopHold}
+              >
+                {glyph}
+              </button>
+            </CueTip>
+          ))}
+          {gridBpmLabel != null ? <span className="cue-offset">{t("deck.gridBpm", { bpm: gridBpmLabel })}</span> : null}
+          <CueTip text={t("deck.gridFlagTip")}>
+            <button type="button" className="btn" aria-label={t("deck.gridFlag")} disabled={!hasGrid} onClick={applyFlag}>
+              ⚑
+            </button>
+          </CueTip>
+          <CueTip text={t("deck.gridSnapTip")}>
+            <button type="button" className="btn" aria-label={t("deck.gridSnap")} disabled={!hasGrid} onClick={applySnap}>
+              ↦
+            </button>
+          </CueTip>
+          <CueTip text={t("deck.gridHalfTip")}>
+            <button
+              type="button"
+              className="btn"
+              aria-label={t("deck.gridHalf")}
+              disabled={!hasGrid}
+              onClick={() => applyTempo(0.5)}
+            >
+              ½
+            </button>
+          </CueTip>
+          <CueTip text={t("deck.gridDoubleTip")}>
+            <button
+              type="button"
+              className="btn"
+              aria-label={t("deck.gridDouble")}
+              disabled={!hasGrid}
+              onClick={() => applyTempo(2)}
+            >
+              2×
+            </button>
+          </CueTip>
+          <CueTip text={t("deck.gridResetTip")}>
+            <button
+              type="button"
+              className="btn"
+              aria-label={t("deck.gridReset")}
+              disabled={!canResetGrid && !gridDirty}
+              onClick={resetGrid}
+            >
+              ↺
+            </button>
+          </CueTip>
+        </div>
+      ) : null}
 
       <div className="cue-write">
         <p className="deck-backup">{t("deck.backupHint")}</p>
@@ -1435,6 +1727,7 @@ export function CueDeck({
         {loading && !src && !audioError ? <p className="deck-note">{t("deck.loading")}</p> : null}
         {audioError ? <p className="deck-note">{t("deck.noAudio")}</p> : null}
         {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
+        {gridDirty ? <p className="deck-note">{t("deck.gridSetOnly")}</p> : null}
         {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
         {uiMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
         {uiMode === "phase" && dirty ? <p className="deck-note">{t("deck.phaseClearsEH")}</p> : null}

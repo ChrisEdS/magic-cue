@@ -186,6 +186,52 @@ test("a different stick does not inherit another stick's cached drafts", () => {
   assert.equal(cueDraftCount(), 0);
 });
 
+test("a grid-only edit stays dirty even when the cues still match the stick", () => {
+  resetCueDraftsForTests();
+  const live = [
+    { timeMs: 0, beat: 1 },
+    { timeMs: 500, beat: 2 },
+  ];
+  upsertCueDraft({
+    ...draft("/grid.mp3", 0),
+    cues: [],
+    expectedLiveCues: [],
+    beats: [
+      { timeMs: 10, beat: 1 },
+      { timeMs: 510, beat: 2 },
+    ],
+    expectedLiveBeats: live,
+  });
+  assert.equal(cueDraftCount(), 1);
+  assert.equal(getCueDraft("/grid.mp3")?.beats?.[0]?.timeMs, 10);
+  settleCueDraftAfterWrite("/grid.mp3", [], live);
+  assert.equal(getCueDraft("/grid.mp3")?.beats?.[0]?.timeMs, 10);
+  settleCueDraftAfterWrite("/grid.mp3", [], [
+    { timeMs: 10, beat: 1 },
+    { timeMs: 510, beat: 2 },
+  ]);
+  assert.equal(getCueDraft("/grid.mp3"), null);
+});
+
+test("sessionStorage restores an unsaved beatgrid after a reload", () => {
+  const memory = installSessionStorage();
+  resetCueDraftsForTests();
+  bindCueDraftSession("LE_BACKUP");
+  upsertCueDraft({
+    ...draft("/grid.mp3", 0),
+    cues: [],
+    expectedLiveCues: [],
+    beats: [{ timeMs: 12, beat: 1 }],
+    expectedLiveBeats: [{ timeMs: 0, beat: 1 }],
+  });
+  assert.ok(memory.get(CUE_DRAFT_SESSION_KEY)?.includes("/grid.mp3"));
+  resetCueDraftsForTests();
+  bindCueDraftSession("LE_BACKUP");
+  assert.equal(getCueDraft("/grid.mp3")?.beats?.[0]?.timeMs, 12);
+  assert.equal(getCueDraft("/grid.mp3")?.expectedLiveBeats?.[0]?.timeMs, 0);
+  unbindCueDraftSession();
+});
+
 test("writing the session clears persisted drafts for those tracks", () => {
   const memory = installSessionStorage();
   resetCueDraftsForTests();

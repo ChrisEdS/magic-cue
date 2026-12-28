@@ -98,6 +98,46 @@ test("bulk write selects every dirty track and reports each failure", async () =
   assert.equal(progress.at(-1), 2);
 });
 
+test("a grid-only draft is written and then cleared", async () => {
+  resetCueDraftsForTests();
+  resetCueSaveQueueForTests();
+  const live = [
+    { timeMs: 0, beat: 1 },
+    { timeMs: 500, beat: 2 },
+  ];
+  const next = [
+    { timeMs: 8, beat: 1 },
+    { timeMs: 508, beat: 2 },
+  ];
+  upsertCueDraft({
+    filePath: "/grid.mp3",
+    pdbId: 1,
+    trackId: "/grid.mp3",
+    title: "/grid.mp3",
+    cues: [],
+    expectedLiveCues: [],
+    durationMs: 180_000,
+    requireGrid: false,
+    beats: next,
+    expectedLiveBeats: live,
+  });
+  const writes: string[] = [];
+  const result = await saveCueDraft(root, "/grid.mp3", {
+    write: async (_root, _id, cues, filePath, options) => {
+      writes.push(filePath);
+      assert.deepEqual(cues, []);
+      assert.deepEqual(options.beats, next);
+      assert.deepEqual(options.expectedLiveBeats, live);
+      return "written";
+    },
+    read: async () => [],
+    readGrid: async () => next,
+  });
+  assert.equal(result?.status, "written");
+  assert.deepEqual(writes, ["/grid.mp3"]);
+  assert.equal(getCueDraft("/grid.mp3"), null);
+});
+
 test("unedited tracks never enter the session write", async () => {
   resetCueDraftsForTests();
   upsertCueDraft(draft("/a.mp3", 1000));

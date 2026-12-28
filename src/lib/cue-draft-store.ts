@@ -1,12 +1,13 @@
 /**
- * Unsaved cue edits for the current editing session. A track is dirty only
- * after the DJ changed its pads or applied a magic map. Opening a track does
- * not create a draft. Pad undo/redo lives with the same session so switching
- * tracks does not drop it. sessionStorage keeps the session across a reload;
- * a reload never writes the stick.
+ * Unsaved cue and beatgrid edits for the current editing session. A track is
+ * dirty only after the DJ changed its pads, applied a magic map, or moved the
+ * grid. Opening a track does not create a draft. Pad undo/redo lives with the
+ * same session so switching tracks does not drop it. sessionStorage keeps the
+ * session across a reload; a reload never writes the stick.
  */
 
 import { cuesMatch, type AnlzBeat, type AnlzCue, type AnlzPhrase } from "@/lib/anlz-cues";
+import { gridsEqual } from "@/lib/beatgrid-edit";
 import { CUE_DRAFT_SESSION_KEY } from "@/lib/storage-keys";
 
 export type CueDraft = {
@@ -19,6 +20,7 @@ export type CueDraft = {
   durationMs: number;
   requireGrid: boolean;
   beats?: AnlzBeat[];
+  expectedLiveBeats?: AnlzBeat[];
   phrases?: AnlzPhrase[];
 };
 
@@ -29,7 +31,7 @@ export type CuePadHistory = {
 
 type Listener = () => void;
 
-type StoredDraft = Omit<CueDraft, "beats" | "phrases">;
+type StoredDraft = CueDraft;
 
 type StoredSession = {
   v: 1;
@@ -65,8 +67,24 @@ function cloneDraft(draft: CueDraft): CueDraft {
     cues: cloneCues(draft.cues),
     expectedLiveCues: cloneCues(draft.expectedLiveCues),
     beats: draft.beats?.map((beat) => ({ ...beat })),
+    expectedLiveBeats: draft.expectedLiveBeats?.map((beat) => ({ ...beat })),
     phrases: draft.phrases?.map((phrase) => ({ ...phrase })),
   };
+}
+
+function cloneBeats(beats: readonly AnlzBeat[] | undefined): AnlzBeat[] | undefined {
+  return beats?.map((beat) => ({ timeMs: beat.timeMs, beat: beat.beat }));
+}
+
+function clonePhrases(phrases: readonly AnlzPhrase[] | undefined): AnlzPhrase[] | undefined {
+  return phrases?.map((phrase) => ({ ...phrase }));
+}
+
+/** True when cues or the beatgrid still differ from the stick. */
+export function cueDraftDirty(draft: Pick<CueDraft, "cues" | "expectedLiveCues" | "beats" | "expectedLiveBeats">): boolean {
+  if (!cuesMatch(draft.cues, draft.expectedLiveCues)) return true;
+  if (!draft.beats || !draft.expectedLiveBeats) return false;
+  return !gridsEqual(draft.beats, draft.expectedLiveBeats);
 }
 
 function cloneHistory(history: CuePadHistory): CuePadHistory {
@@ -98,7 +116,40 @@ function storedDraft(draft: CueDraft): StoredDraft {
     expectedLiveCues: cloneCues(draft.expectedLiveCues),
     durationMs: draft.durationMs,
     requireGrid: draft.requireGrid,
+    beats: cloneBeats(draft.beats),
+    expectedLiveBeats: cloneBeats(draft.expectedLiveBeats),
+    phrases: clonePhrases(draft.phrases),
   };
+}
+
+function isBeat(value: unknown): value is AnlzBeat {
+  if (!value || typeof value !== "object") return false;
+  const beat = value as AnlzBeat;
+  return typeof beat.timeMs === "number" && typeof beat.beat === "number";
+}
+
+function parseBeatList(value: unknown): AnlzBeat[] | undefined {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || !value.every(isBeat)) return undefined;
+  return cloneBeats(value);
+}
+
+function isPhrase(value: unknown): value is AnlzPhrase {
+  if (!value || typeof value !== "object") return false;
+  const phrase = value as AnlzPhrase;
+  return (
+    typeof phrase.beat === "number" &&
+    typeof phrase.endBeat === "number" &&
+    typeof phrase.timeMs === "number" &&
+    typeof phrase.endMs === "number" &&
+    typeof phrase.name === "string"
+  );
+}
+
+function parsePhraseList(value: unknown): AnlzPhrase[] | undefined {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || !value.every(isPhrase)) return undefined;
+  return clonePhrases(value);
 }
 
 function isCue(value: unknown): value is AnlzCue {
@@ -144,6 +195,9 @@ function parseStoredDraft(value: unknown): CueDraft | null {
     expectedLiveCues,
     durationMs: row.durationMs,
     requireGrid: Boolean(row.requireGrid),
+    beats: parseBeatList(row.beats),
+    expectedLiveBeats: parseBeatList(row.expectedLiveBeats),
+    phrases: parsePhraseList(row.phrases),
   };
 }
 
@@ -230,11 +284,11 @@ export function cloneCueList(cues: readonly AnlzCue[]): AnlzCue[] {
   return cloneCues(cues);
 }
 
-/** Record or replace unsaved cues for a track the DJ edited. */
+/** Record or replace unsaved cues or beatgrid for a track the DJ edited. */
 export function upsertCueDraft(draft: CueDraft): void {
   const path = draft.filePath.trim();
   if (!path) return;
-  if (cuesMatch(draft.cues, draft.expectedLiveCues)) {
+  if (!cueDraftDirty(draft)) {
     if (!drafts.has(path)) return;
     drafts.delete(path);
     publish();
@@ -287,22 +341,30 @@ export function subscribeCueDrafts(listener: Listener): () => void {
 }
 
 /** After a successful write, keep the draft only if the DJ edited again. */
-export function settleCueDraftAfterWrite(filePath: string, written: readonly AnlzCue[]): void {
+export function settleCueDraftAfterWrite(
+  filePath: string,
+  written: readonly AnlzCue[],
+  writtenBeats?: readonly AnlzBeat[] | null,
+): void {
   const current = drafts.get(filePath);
   if (!current) {
     if (histories.delete(filePath)) persistSession();
     return;
   }
-  if (cuesMatch(current.cues, written)) {
+  const liveBeats = writtenBeats?.length ? cloneBeats(writtenBeats) : current.expectedLiveBeats;
+  const next: CueDraft = {
+    ...current,
+    expectedLiveCues: cloneCues(written),
+    expectedLiveBeats: liveBeats,
+    beats: current.beats ?? liveBeats,
+  };
+  if (!cueDraftDirty(next)) {
     drafts.delete(filePath);
     histories.delete(filePath);
     publish();
     return;
   }
-  drafts.set(filePath, {
-    ...current,
-    expectedLiveCues: cloneCues(written),
-  });
+  drafts.set(filePath, next);
   publish();
 }
 
@@ -347,7 +409,7 @@ export function bindCueDraftSession(stickId: string): void {
     const stored = readStoredSession();
     if (stored?.stickId === id) {
       for (const draft of stored.drafts) {
-        if (cuesMatch(draft.cues, draft.expectedLiveCues)) continue;
+        if (!cueDraftDirty(draft)) continue;
         drafts.set(draft.filePath, cloneDraft(draft));
       }
       for (const [path, history] of Object.entries(stored.histories)) {

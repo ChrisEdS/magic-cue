@@ -1,14 +1,16 @@
 /**
- * Session write for cached cue drafts.
+ * Session write for cached cue and beatgrid drafts.
  * Nothing here writes on edit. The DJ writes once, after the editing session.
  * Each written track still goes through saveStickHotCues: backup, stale-cue
- * check, truncated/corrupt ANLZ refusal, and rekordbox/SETBUILDER locks.
+ * and stale-grid checks, truncated/corrupt ANLZ refusal, and rekordbox/SETBUILDER locks.
  */
 
-import type { AnlzCue } from "@/lib/anlz-cues";
+import type { AnlzBeat, AnlzCue } from "@/lib/anlz-cues";
 import { cuesMatch } from "@/lib/anlz-cues";
+import { gridsEqual } from "@/lib/beatgrid-edit";
 import {
   cloneCueList,
+  cueDraftDirty,
   getCueDraft,
   listCueDrafts,
   settleCueDraftAfterWrite,
@@ -16,6 +18,7 @@ import {
 } from "@/lib/cue-draft-store";
 import type { DirLike } from "@/lib/rekordbox-stick-write";
 import {
+  readStickBeatGrid,
   readStickHotCues,
   saveStickHotCues,
   type CueStickStatus,
@@ -50,9 +53,16 @@ export type CueDraftReader = (
   filePath: string,
 ) => Promise<AnlzCue[] | null>;
 
+export type CueDraftGridReader = (
+  root: DirLike,
+  pdbId: number,
+  filePath: string,
+) => Promise<AnlzBeat[] | null>;
+
 type SaveIo = {
   write?: CueDraftWriter;
   read?: CueDraftReader;
+  readGrid?: CueDraftGridReader;
 };
 
 type SaveListener = (result: CueSaveResult) => void;
@@ -95,6 +105,7 @@ function writeOptions(draft: CueDraft): CueWriteOptions {
     phrases: draft.phrases,
     requireGrid: draft.requireGrid,
     expectedLiveCues: draft.expectedLiveCues,
+    expectedLiveBeats: draft.expectedLiveBeats,
   };
 }
 
@@ -113,6 +124,7 @@ export async function saveCueDraft(
   const snapshot = cloneCueList(draft.cues);
   const write = io.write ?? saveStickHotCues;
   const read = io.read ?? readStickHotCues;
+  const readGrid = io.readGrid ?? readStickBeatGrid;
   let status: CueStickStatus;
   setSaveBusy(1);
   try {
@@ -128,7 +140,13 @@ export async function saveCueDraft(
       } catch {
         live = snapshot;
       }
-      settleCueDraftAfterWrite(filePath, live);
+      let liveBeats: AnlzBeat[] | null = draft.beats ?? null;
+      try {
+        liveBeats = (await readGrid(root, draft.pdbId, draft.filePath)) ?? liveBeats;
+      } catch {
+        /* keep the draft grid if the read-back fails */
+      }
+      settleCueDraftAfterWrite(filePath, live, liveBeats);
     }
     const result: CueSaveResult = {
       filePath: draft.filePath,
@@ -172,8 +190,14 @@ export function resetCueSaveQueueForTests(): void {
   saveBusy = 0;
 }
 
-export function draftStillDirty(filePath: string, live: readonly AnlzCue[]): boolean {
+export function draftStillDirty(
+  filePath: string,
+  live: readonly AnlzCue[],
+  liveBeats?: readonly AnlzBeat[] | null,
+): boolean {
   const draft = getCueDraft(filePath);
   if (!draft) return false;
-  return !cuesMatch(draft.cues, live);
+  if (!cuesMatch(draft.cues, live)) return true;
+  if (!draft.beats || !liveBeats) return cueDraftDirty(draft);
+  return !gridsEqual(draft.beats, liveBeats);
 }

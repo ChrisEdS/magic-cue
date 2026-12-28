@@ -62,4 +62,4 @@ Die Historie auf `main` nutzt ganze Sätze, die den Zweck nennen, zum Beispiel w
 
 ## Was nicht in diesen Scope gehört
 
-Memory Cues, Loop Cues, Beatgrid-Reparatur, mehrstufige Backup-History und ein Learn-Regel-Editor sind in der aktuellen Version nicht enthalten. Größere Produktänderungen vorher als Issue klären: `[TODO]` Issue-Vorlage.
+Memory Cues, Loop Cues, Beatgrid-Analyse aus der Audiodatei, mehrstufige Backup-History und ein Learn-Regel-Editor sind in der aktuellen Version nicht enthalten. Größere Produktänderungen vorher als Issue klären: `[TODO]` Issue-Vorlage.

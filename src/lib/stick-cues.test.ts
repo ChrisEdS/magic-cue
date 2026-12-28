@@ -947,6 +947,54 @@ test("restore puts hot cues back and keeps a later grid shift", async () => {
   assert.deepEqual(await readStickBeatGrid(root, 0x1506b), shifted);
 });
 
+test("a session write can replace the beatgrid and the cues in one backup", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = validAnalysisFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const liveGrid = await readStickBeatGrid(root, 0x1506b);
+  assert.ok(liveGrid?.length);
+  const nextGrid = liveGrid.map((beat) => ({ ...beat, timeMs: beat.timeMs + 12 }));
+  assert.equal(
+    await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }], "", {
+      beats: nextGrid,
+      expectedLiveBeats: liveGrid,
+      expectedLiveCues: [],
+    }),
+    "written",
+  );
+  assert.deepEqual(await readStickBeatGrid(root, 0x1506b), nextGrid);
+  assert.equal((await readStickHotCues(root, 0x1506b))?.[0]?.timeMs, 1000);
+  const backup = root.dirs.get(BACKUP_DIR)?.files.get("ANLZ-0001506B.DAT");
+  assert.ok(backup);
+  assert.deepEqual([...backup.data], [...original]);
+  assert.equal(await restoreStickHotCues(root, 0x1506b), "restored");
+  assert.deepEqual(await readStickBeatGrid(root, 0x1506b), liveGrid);
+  assert.deepEqual(await readStickHotCues(root, 0x1506b), []);
+});
+
+test("a grid-only session write does not need a cue change", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = validAnalysisFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const liveGrid = await readStickBeatGrid(root, 0x1506b);
+  assert.ok(liveGrid?.length);
+  const nextGrid = liveGrid.map((beat) => ({ ...beat, timeMs: beat.timeMs + 8 }));
+  assert.equal(
+    await saveStickHotCues(root, 0x1506b, [], "", {
+      beats: nextGrid,
+      expectedLiveBeats: liveGrid,
+      expectedLiveCues: [],
+    }),
+    "written",
+  );
+  assert.deepEqual(await readStickBeatGrid(root, 0x1506b), nextGrid);
+  assert.deepEqual(await readStickHotCues(root, 0x1506b), []);
+});
+
 test("restore refuses cues that another app wrote after Magic Cue", async () => {
   resetStickWriteGuardForTests();
   resetStickWriteLockForTests();

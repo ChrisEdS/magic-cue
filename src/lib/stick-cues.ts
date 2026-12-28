@@ -16,6 +16,7 @@ import {
   type AnlzCue,
   type AnlzPhrase,
 } from "@/lib/anlz-cues";
+import { gridsEqual } from "@/lib/beatgrid-edit";
 import { BACKUP_DIR } from "@/lib/brand";
 import { getStickFilesEpoch, listRememberedAnalysisFiles, lookupStickAnalysisFile } from "@/lib/stick-audio";
 import { desktopVolumeName, readDesktopAnlzIndex } from "@/lib/stick-volume-client";
@@ -53,6 +54,8 @@ export type CueWriteOptions = {
   phrases?: readonly unknown[];
   /** Cues last read from the stick. A mismatch means another app wrote first. */
   expectedLiveCues?: readonly AnlzCue[];
+  /** Beatgrid last read from the stick. A mismatch means another app wrote first. */
+  expectedLiveBeats?: readonly AnlzBeat[];
 };
 
 async function withCueMutation<T extends string>(
@@ -1059,8 +1062,8 @@ export async function readStickHotCues(root: DirLike, trackId: number, filePath 
 }
 
 /**
- * Rewrite the hot-cue tag of the track's existing ANLZ files.
- * The original bytes are copied into MagicCue-Backup first.
+ * Rewrite the hot-cue tag and, when the session grid changed, the beat grid
+ * of the track's existing ANLZ files. One backup of the original bytes.
  * A mismatched read-back puts those bytes back.
  */
 export async function saveStickHotCues(
@@ -1071,6 +1074,15 @@ export async function saveStickHotCues(
   options: CueWriteOptions = {},
 ): Promise<CueStickStatus> {
   return withCueMutation(root, () => saveStickHotCuesUnlocked(root, trackId, cues, filePath, options));
+}
+
+function liveGridOf(datBytes: Uint8Array | null, extBytes: Uint8Array | null): AnlzBeat[] | null {
+  if (datBytes) {
+    const beats = readAnlzBeatGrid(datBytes);
+    if (beats?.length) return beats;
+  }
+  if (extBytes) return readAnlzBeatGrid(extBytes);
+  return null;
 }
 
 async function saveStickHotCuesUnlocked(
@@ -1089,31 +1101,14 @@ async function saveStickHotCuesUnlocked(
 
   const datBytes = dat ? await readBytes(dat) : null;
   const extBytes = ext ? await readBytes(ext) : null;
+  const liveBeats = liveGridOf(datBytes, extBytes);
   const beats =
     options.beats?.length
       ? options.beats
-      : datBytes
-        ? readAnlzBeatGrid(datBytes)
-        : extBytes
-          ? readAnlzBeatGrid(extBytes)
-          : null;
+      : liveBeats;
   const phrases =
     options.phrases ??
     (extBytes && beats?.length ? readAnlzPhrases(extBytes, beats) : null);
-
-  const gate = options.requireGrid
-    ? gateMagicWrite({
-        beats,
-        phrases,
-        cues,
-        durationMs: options.durationMs,
-      })
-    : gateHandWrite({ beats, cues, durationMs: options.durationMs });
-  if (!gate.ok) {
-    if (gate.issue === "no-grid") return "no-grid";
-    if (gate.issue === "no-phrases") return "invalid-cues";
-    return "invalid-cues";
-  }
 
   const liveCues = datBytes
     ? readAnlzHotCues(datBytes)
@@ -1121,6 +1116,29 @@ async function saveStickHotCuesUnlocked(
       ? readAnlzHotCues(extBytes)
       : [];
   if (options.expectedLiveCues && !cuesMatch(liveCues, options.expectedLiveCues)) return "stale";
+  if (options.expectedLiveBeats && !gridsEqual(liveBeats, options.expectedLiveBeats)) return "stale";
+
+  const cuesChanged = !cuesMatch(liveCues, cues);
+  const gridChanged = Boolean(options.beats?.length && liveBeats && !gridsEqual(liveBeats, options.beats));
+  if (!cuesChanged && !gridChanged) return "written";
+
+  if (cuesChanged) {
+    const gate = options.requireGrid
+      ? gateMagicWrite({
+          beats,
+          phrases,
+          cues,
+          durationMs: options.durationMs,
+        })
+      : gateHandWrite({ beats, cues, durationMs: options.durationMs });
+    if (!gate.ok) {
+      if (gate.issue === "no-grid") return "no-grid";
+      if (gate.issue === "no-phrases") return "invalid-cues";
+      return "invalid-cues";
+    }
+  } else if (options.requireGrid && !beats?.length) {
+    return "no-grid";
+  }
 
   const originals = new Map<FileLike, Uint8Array>();
   const hex = located.folder.replace(/[^0-9A-F]/gi, "").toUpperCase().padStart(8, "0").slice(-8);
@@ -1151,25 +1169,60 @@ async function saveStickHotCuesUnlocked(
     if (!sameBytes(await readBytes(file), original)) return "stale";
   }
 
-  let status: CueStickStatus = "missing";
-  let sawHotTag = false;
-  for (const file of originals.keys()) {
-    const original = originals.get(file);
-    if (!original) continue;
-    const result = await commitFile(file, cues, original);
-    if (result === "rejected" || result === "rollback-failed") {
-      let rolled = result !== "rollback-failed";
-      for (const [item, bytes] of originals) {
-        if (!(await restoreOriginal(item, bytes))) rolled = false;
-      }
-      return rolled ? "rejected" : "rollback-failed";
+  const rollback = async (): Promise<"rejected" | "rollback-failed"> => {
+    let rolled = true;
+    for (const [item, bytes] of originals) {
+      if (!(await restoreOriginal(item, bytes))) rolled = false;
     }
-    if (result === "written") {
-      status = "written";
-      sawHotTag = true;
+    return rolled ? "rejected" : "rollback-failed";
+  };
+
+  let workingDat = datBytes;
+  let workingExt = extBytes;
+  if (gridChanged && options.beats?.length) {
+    if (!dat || !datBytes) return "missing";
+    const replaced = replaceAnlzBeatGrid(datBytes, options.beats);
+    if (!replaced.wrote) return "missing";
+    const expected = readAnlzBeatGrid(replaced.bytes);
+    if (!beatTimes(expected, options.beats)) return "rejected";
+    workingDat = replaced.bytes;
+    const anchored = extBytes ? anchorAnlzGrid(extBytes, options.beats) : null;
+    if (anchored) workingExt = anchored;
+    const datStatus = await commitBytes(dat, replaced.bytes);
+    if (datStatus !== "written") return datStatus === "rollback-failed" ? "rollback-failed" : await rollback();
+    const readBack = await readBytes(dat);
+    if (!expected || !sameBytes(readBack, replaced.bytes) || !beatTimes(readAnlzBeatGrid(readBack), expected)) {
+      return await rollback();
     }
-    if (result === "missing-hot-tag") status = sawHotTag ? status : "missing-hot-tag";
+    if (anchored && ext) {
+      const extStatus = await commitBytes(ext, anchored);
+      if (extStatus !== "written" || !sameBytes(await readBytes(ext), anchored)) return await rollback();
+    }
   }
+
+  let status: CueStickStatus = gridChanged ? "written" : "missing";
+  if (cuesChanged) {
+    let sawHotTag = false;
+    status = "missing";
+    for (const file of originals.keys()) {
+      const original = file === dat ? workingDat : file === ext ? workingExt : originals.get(file);
+      if (!original) continue;
+      const result = await commitFile(file, cues, original);
+      if (result === "rejected" || result === "rollback-failed") {
+        return result === "rollback-failed" ? "rollback-failed" : await rollback();
+      }
+      if (result === "written") {
+        status = "written";
+        sawHotTag = true;
+      }
+      if (result === "missing-hot-tag") status = sawHotTag ? status : "missing-hot-tag";
+    }
+    if (status !== "written") {
+      if (gridChanged) return await rollback();
+      return status;
+    }
+  }
+
   if (status === "written") {
     try {
       for (const [file, suffix] of [
@@ -1199,9 +1252,10 @@ async function restoreCueTags(
 }
 
 /**
- * Put the last Magic Cue hot cues back. If nothing else on the analysis file
- * changed, the pre-write backup is copied whole. If the grid or other tags
- * moved, only the hot-cue tags are restored.
+ * Put the last Magic Cue write back. If nothing else on the analysis file
+ * changed, the pre-write backup is copied whole, including a grid Magic Cue
+ * wrote. If another app moved the grid or other tags after that write, only
+ * the hot-cue tags are restored.
  * Does not create a new backup. One level: the backup is the pre-last-write state.
  */
 export async function restoreStickHotCues(
