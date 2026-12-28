@@ -11,6 +11,8 @@ export const STICK_IDB_NAME_LEGACY = "magic-cue-stick";
 
 export const QUANTIZE_STORAGE_KEY = "magic-cue-quantize";
 export const LEARNED_MAGIC_STORAGE_KEY = "magic-cue-learned";
+/** sessionStorage: unsaved cue drafts and pad undo for the current stick. */
+export const CUE_DRAFT_SESSION_KEY = "magic-cue-session-drafts";
 
 export function readLocal(key: string, legacy: string): string | null {
   if (typeof localStorage === "undefined") return null;

@@ -1095,6 +1095,18 @@ button {
   justify-self: start;
 }
 
+.track-view:has(.menu-panel) {
+  position: relative;
+  z-index: 41;
+  overflow: visible;
+}
+
+.track-view .menu-panel {
+  left: 0;
+  right: auto;
+  max-width: calc(100vw - var(--space-6));
+}
+
 .track-select-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1300,6 +1312,7 @@ button {
 
 .track-list {
   overflow: auto;
+  min-height: 0;
 }
 
 .track-line {
@@ -1338,6 +1351,7 @@ button {
 
 .track-row {
   width: 100%;
+  min-width: 0;
   display: grid;
   grid-template-columns: var(--space-6) minmax(0, 1fr) auto;
   gap: var(--space-2);
@@ -1396,6 +1410,7 @@ button {
   height: var(--icon);
   display: grid;
   place-items: center;
+  flex: 0 0 auto;
   font-size: var(--font-caption);
   color: var(--faint);
   border: 1px solid currentColor;
@@ -1446,7 +1461,17 @@ button {
 .track-side {
   display: grid;
   justify-items: end;
+  align-content: center;
   gap: var(--space-1);
+  min-width: 0;
+}
+
+.track-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .track-time,
@@ -1701,6 +1726,34 @@ button {
   text-transform: uppercase;
 }
 
+.cue-session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.cue-session-bar p {
+  margin: 0;
+  font-size: var(--font-row);
+  line-height: var(--font-row-lh);
+}
+
+.track-unsaved {
+  color: var(--accent);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
 .cue-zoom-tools {
   padding-top: 0;
 }
@@ -1935,6 +1988,18 @@ button {
 .toast.undo .btn:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+
+.toast.undo .icon-btn {
+  flex: 0 0 auto;
+  background: transparent;
+  border-color: var(--panel);
+  color: var(--panel);
+}
+
+.toast.undo .icon-btn:hover:not(:disabled) {
+  background: var(--text-hover);
+  color: var(--panel);
 }
 
 .app:has(.toast-stack) .shell {

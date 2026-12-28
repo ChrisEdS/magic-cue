@@ -5,6 +5,7 @@ import { FilterField } from "@/components/FilterField";
 import { formatDuration } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/react";
 import { hasKnownCues, stickCueCoverage } from "@/lib/playlist-magic-cues";
+import { filterPlaylistTracks } from "@/lib/playlist-track-skip";
 import type { RekordboxStickSet, StickTrack } from "@/lib/rekordbox-stick";
 
 export function PlaylistTracks({
@@ -14,6 +15,9 @@ export function PlaylistTracks({
   onSelect,
   onCheckedIdsChange,
   onBack,
+  unsavedPaths,
+  filter,
+  onFilterChange,
   batch,
 }: {
   set: RekordboxStickSet;
@@ -22,24 +26,19 @@ export function PlaylistTracks({
   onSelect: (track: StickTrack) => void;
   onCheckedIdsChange: (ids: string[]) => void;
   onBack: () => void;
+  unsavedPaths?: ReadonlySet<string>;
+  filter: string;
+  onFilterChange: (value: string) => void;
   batch?: ReactNode;
 }) {
   const { t } = useI18n();
-  const [filter, setFilter] = useState("");
   const lastCheckIndex = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const coverage = stickCueCoverage(set.tracks);
   const rowHeight = readTrackRowHeight();
   const windowSize = 80;
   const checked = useMemo(() => new Set(checkedIds), [checkedIds]);
-  const visible = useMemo(() => {
-    const query = filter.trim().toLowerCase();
-    if (!query) return set.tracks;
-    return set.tracks.filter((track) => {
-      const hay = `${track.title} ${track.artist} ${track.filePath}`.toLowerCase();
-      return hay.includes(query);
-    });
-  }, [filter, set.tracks]);
+  const visible = useMemo(() => filterPlaylistTracks(set.tracks, filter), [filter, set.tracks]);
 
   function toggleCheck(track: StickTrack, shiftKey: boolean) {
     const index = visible.findIndex((item) => item.id === track.id);
@@ -90,7 +89,7 @@ export function PlaylistTracks({
         ) : null}
         <FilterField
           value={filter}
-          onChange={setFilter}
+          onChange={onFilterChange}
           placeholder={t("library.stick.trackFilterPlaceholder")}
           ariaLabel={t("library.stick.trackFilterAria")}
           clearLabel={t("library.stick.filterClear")}
@@ -133,6 +132,7 @@ export function PlaylistTracks({
                 const isChecked = checked.has(track.id);
                 const index = set.tracks.findIndex((item) => item.id === track.id) + 1;
                 const name = track.title || track.filePath;
+                const unsaved = Boolean(unsavedPaths?.has(track.filePath));
                 return (
                   <li key={track.id}>
                     <div className={["track-line", selected ? "is-selected" : ""].filter(Boolean).join(" ")}>
@@ -164,24 +164,31 @@ export function PlaylistTracks({
                           </span>
                         </span>
                         <span className="track-side">
-                          <span
-                            className={["track-cue", cued ? "is-on" : ""].join(" ")}
-                            data-tooltip={
-                              unknown
-                                ? t("library.stick.cuesUnknown")
-                                : cued
-                                  ? t("library.stick.hasCues")
-                                  : t("library.stick.noCues")
-                            }
-                            aria-label={
-                              unknown
-                                ? t("library.stick.cuesUnknown")
-                                : cued
-                                  ? t("library.stick.hasCues")
-                                  : t("library.stick.noCues")
-                            }
-                          >
-                            {cued ? "✓" : unknown ? "…" : ""}
+                          <span className="track-side-head">
+                            {unsaved ? (
+                              <span className="track-unsaved" data-tooltip={t("library.stick.unsavedTrack")}>
+                                {t("deck.unsaved")}
+                              </span>
+                            ) : null}
+                            <span
+                              className={["track-cue", cued ? "is-on" : ""].join(" ")}
+                              data-tooltip={
+                                unknown
+                                  ? t("library.stick.cuesUnknown")
+                                  : cued
+                                    ? t("library.stick.hasCues")
+                                    : t("library.stick.noCues")
+                              }
+                              aria-label={
+                                unknown
+                                  ? t("library.stick.cuesUnknown")
+                                  : cued
+                                    ? t("library.stick.hasCues")
+                                    : t("library.stick.noCues")
+                              }
+                            >
+                              {cued ? "✓" : unknown ? "…" : ""}
+                            </span>
                           </span>
                           <span className="track-time">{formatDuration(track.durationMs)}</span>
                         </span>

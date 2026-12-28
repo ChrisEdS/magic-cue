@@ -5,6 +5,26 @@ import { CueTip } from "@/components/CueTip";
 import { energyMenuGate } from "@/lib/energy-menu";
 import { useI18n } from "@/lib/i18n/react";
 
+function fitMenuPanel(node: HTMLElement, panel: HTMLElement) {
+  const pane = node.closest(".track-view");
+  if (!(pane instanceof HTMLElement)) {
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.width = "";
+    return;
+  }
+  const paneBox = pane.getBoundingClientRect();
+  const menuBox = node.getBoundingClientRect();
+  const gutter = 8;
+  const toastMax =
+    Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--toast-max")) || 384;
+  const available = Math.floor(paneBox.right - menuBox.left - gutter);
+  const width = Math.max(180, Math.min(toastMax, available, Math.floor(window.innerWidth * 0.8)));
+  panel.style.left = "0px";
+  panel.style.right = "auto";
+  panel.style.width = `${width}px`;
+}
+
 function Menu({
   label,
   ariaLabel,
@@ -23,29 +43,40 @@ function Menu({
   const root = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!open) {
-      setUp(false);
-      return;
-    }
+    if (!open) return;
     const place = () => {
       const node = root.current;
       if (!node) return;
-      const box = node.getBoundingClientRect();
       const panel = node.querySelector(".menu-panel");
+      if (panel instanceof HTMLElement) fitMenuPanel(node, panel);
+      const box = node.getBoundingClientRect();
       const toast = document.querySelector(".toast-stack");
       const floor =
         toast instanceof HTMLElement
           ? Math.min(window.innerHeight, toast.getBoundingClientRect().top)
           : window.innerHeight;
-      const need =
-        panel instanceof HTMLElement ? panel.getBoundingClientRect().height + 8 : 360;
-      const below = floor - box.bottom;
-      const above = box.top - 8;
-      setUp(below < need && above > below);
+      const gap = 8;
+      const below = floor - box.bottom - gap;
+      const above = box.top - gap;
+      if (panel instanceof HTMLElement) {
+        panel.style.maxHeight = "";
+        const cssMax = Number.parseFloat(getComputedStyle(panel).maxHeight) || panel.scrollHeight;
+        const content = Math.min(panel.scrollHeight, cssMax);
+        const openUp = below < content && above > below;
+        const available = Math.max(120, openUp ? above : below);
+        panel.style.maxHeight = `${Math.min(cssMax, available)}px`;
+        setUp(openUp);
+      } else {
+        setUp(below < 360 && above > below);
+      }
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -54,7 +85,9 @@ function Menu({
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      setOpen(false);
     };
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("keydown", onKey);
@@ -76,7 +109,12 @@ function Menu({
         data-tooltip={ariaLabel}
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() =>
+          setOpen((value) => {
+            if (value) setUp(false);
+            return !value;
+          })
+        }
       >
         {label}
       </button>
@@ -244,13 +282,9 @@ export function MagicCuePlaylistMenu({
       <CompactPass
         primary
         disabled={missingDisabled}
-        label={
-          selected && missingN
-            ? t("library.stick.selectedPhaseShort", { count: missingN })
-            : t("library.stick.missingPhaseShort")
-        }
+        label={t("library.stick.missingPhaseShort")}
         count={missingN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedMissingPhaseHint", { count: missingN })
@@ -260,13 +294,9 @@ export function MagicCuePlaylistMenu({
       />
       <CompactPass
         disabled={missingDisabled}
-        label={
-          selected && missingN
-            ? t("library.stick.selectedMixShort", { count: missingN })
-            : t("library.stick.missingMixShort")
-        }
+        label={t("library.stick.missingMixShort")}
         count={missingN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedMissingMixHint", { count: missingN })
@@ -276,13 +306,9 @@ export function MagicCuePlaylistMenu({
       />
       <CompactPass
         disabled={missingDisabled}
-        label={
-          selected && missingN
-            ? t("library.stick.selectedOutShort", { count: missingN })
-            : t("library.stick.missingOutShort")
-        }
+        label={t("library.stick.missingOutShort")}
         count={missingN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedMissingOutHint", { count: missingN })
@@ -293,13 +319,9 @@ export function MagicCuePlaylistMenu({
       {learnedReady && missingLearn ? (
         <CompactPass
           disabled={missingDisabled}
-          label={
-            selected && missingN
-              ? t("library.stick.selectedLearnShort", { count: missingN })
-              : t("library.stick.missingLearnShort")
-          }
+          label={t("library.stick.missingLearnShort")}
           count={missingN}
-          showCount={!selected}
+          showCount
           tip={
             selected
               ? t("library.stick.magicSelectedMissingLearnHint", { count: missingN })
@@ -315,13 +337,9 @@ export function MagicCuePlaylistMenu({
     <>
       <CompactPass
         disabled={replaceDisabled}
-        label={
-          selected
-            ? t("library.stick.selectedPhaseShort", { count: replaceN })
-            : t("library.stick.missingPhaseShort")
-        }
+        label={t("library.stick.missingPhaseShort")}
         count={replaceN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedAllPhaseHint", { count: replaceN })
@@ -331,13 +349,9 @@ export function MagicCuePlaylistMenu({
       />
       <CompactPass
         disabled={replaceDisabled}
-        label={
-          selected
-            ? t("library.stick.selectedMixShort", { count: replaceN })
-            : t("library.stick.missingMixShort")
-        }
+        label={t("library.stick.missingMixShort")}
         count={replaceN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedAllMixHint", { count: replaceN })
@@ -347,13 +361,9 @@ export function MagicCuePlaylistMenu({
       />
       <CompactPass
         disabled={replaceDisabled}
-        label={
-          selected
-            ? t("library.stick.selectedOutShort", { count: replaceN })
-            : t("library.stick.missingOutShort")
-        }
+        label={t("library.stick.missingOutShort")}
         count={replaceN}
-        showCount={!selected}
+        showCount
         tip={
           selected
             ? t("library.stick.magicSelectedAllOutHint", { count: replaceN })
@@ -364,13 +374,9 @@ export function MagicCuePlaylistMenu({
       {learnedReady && replaceLearn ? (
         <CompactPass
           disabled={replaceDisabled}
-          label={
-            selected
-              ? t("library.stick.selectedLearnShort", { count: replaceN })
-              : t("library.stick.missingLearnShort")
-          }
+          label={t("library.stick.missingLearnShort")}
           count={replaceN}
-          showCount={!selected}
+          showCount
           tip={
             selected
               ? t("library.stick.magicSelectedAllLearnHint", { count: replaceN })

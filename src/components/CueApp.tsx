@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AppDialog } from "@/components/AppDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { CueDeck } from "@/components/CueDeck";
+import { CueTip } from "@/components/CueTip";
 import { FilterField } from "@/components/FilterField";
 import { MagicCuePlaylistMenu } from "@/components/MagicCuePlaylistMenu";
 import { PlaylistTracks } from "@/components/PlaylistTracks";
@@ -35,6 +36,20 @@ import { getLearnedMagicRules, subscribeLearnedMagic } from "@/lib/magic-preset-
 import type { RekordboxStickSet, StickTrack } from "@/lib/rekordbox-stick";
 import { ensureStickWriteAccess } from "@/lib/stick-access";
 import { cueWriteMessageKey } from "@/lib/cue-write-status";
+import {
+  bindCueDraftSession,
+  clearAllCueDrafts,
+  cueDraftCount,
+  getCueDraftView,
+  subscribeCueDrafts,
+  unbindCueDraftSession,
+} from "@/lib/cue-draft-store";
+import { filterPlaylistTracks, visibleTrackSkip } from "@/lib/playlist-track-skip";
+import {
+  saveAllCueDrafts,
+  subscribeCueSaves,
+  type BulkSaveProgress,
+} from "@/lib/cue-save-queue";
 import { stickWriteBlock, withStickMutation } from "@/lib/stick-write-guard";
 import {
   readStickHotCues,
@@ -72,7 +87,7 @@ import { useLiveWorkQueue } from "@/lib/work-queue-react";
 
 type KindFilter = "all" | "playlist" | "history";
 type CoverageFilter = "all" | "missing" | "complete";
-type ConfirmKind = "all" | "eject" | "repair";
+type ConfirmKind = "all" | "eject" | "repair" | "bulk";
 type MagicConfirmScope = "playlist" | "library" | "selected";
 type MagicConfirm = {
   pass: PlaylistMagicPass;
@@ -115,6 +130,7 @@ export function CueApp() {
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
   const [openSetId, setOpenSetId] = useState<string | null>(null);
   const [openTrackId, setOpenTrackId] = useState<string | null>(null);
+  const [trackFilter, setTrackFilter] = useState("");
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [confirmAll, setConfirmAll] = useState<MagicConfirm | null>(null);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind | null>(null);
@@ -122,9 +138,15 @@ export function CueApp() {
   const learnedRules = useSyncExternalStore(subscribeLearnedMagic, getLearnedMagicRules, () => null);
   const learnedReady = Boolean(learnedRules?.length);
   const [stickBusy, setStickBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null);
   const hydrateGen = useRef(0);
   const stickRef = useRef<PersistableDir | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const draftView = useSyncExternalStore(subscribeCueDrafts, getCueDraftView, getCueDraftView);
+  const unsavedPaths = useMemo(
+    () => new Set(draftView.drafts.map((draft) => draft.filePath)),
+    [draftView],
+  );
 
   const stickReady = Boolean(stick);
   const volumeName = stick ? desktopVolumeName(stick) : null;
@@ -162,6 +184,7 @@ export function CueApp() {
         stickRef.current = handle;
         setStick(handle);
         setLabel(read.label);
+        bindCueDraftSession(desktopVolumeName(handle) || read.label || handle.name || "stick");
         setSets((current) => preserveKnownCues(current, read.sets));
         setStatus(null);
         setReading(false);
@@ -264,13 +287,20 @@ export function CueApp() {
     setOpenSetId(null);
     setOpenTrackId(null);
     setCheckedIds([]);
+    setTrackFilter("");
     setCueScan(null);
     setCuesReady(true);
     setReading(false);
+    clearAllCueDrafts();
+    unbindCueDraftSession();
   }
 
   async function ejectConnectedStick() {
     if (!volumeName) return;
+    if (cueDraftCount()) {
+      setError(t("deck.unsavedBlockEject"));
+      return;
+    }
     setStickBusy(true);
     setError(null);
     setStatus(t("library.stick.ejecting"));
@@ -328,6 +358,41 @@ export function CueApp() {
       return null;
     }
     return writable;
+  }
+
+  async function writeCachedCueSession() {
+    const total = cueDraftCount();
+    if (!total) return;
+    const root = await playlistRoot(true);
+    if (!root) return;
+    setBulkProgress({ done: 0, total });
+    setError(null);
+    try {
+      const outcome = await saveAllCueDrafts(root, (progress) => setBulkProgress(progress));
+      const presence = new Map<string, boolean>();
+      for (const item of outcome.written) presence.set(item.filePath, item.hasCues);
+      if (presence.size) {
+        setSets((current) => applyCuePresenceToStickSets(current, presence));
+      }
+      if (outcome.written.length) {
+        setLastWrites(outcome.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
+      }
+      if (outcome.failed.length) {
+        const names = outcome.failed
+          .map((item) => `${item.title} (${t(cueWriteMessageKey(item.status))})`)
+          .join(", ");
+        setError(t("deck.bulkSaveFailed", { failed: String(outcome.failed.length), names }));
+      }
+      if (outcome.written.length) {
+        setStatus(t("deck.bulkSaveDone", { written: String(outcome.written.length) }));
+      } else if (!outcome.failed.length) {
+        setStatus(t("deck.saveFailed"));
+      }
+    } catch (caught) {
+      setError(errorText(caught, t, "deck.saveFailed"));
+    } finally {
+      setBulkProgress(null);
+    }
   }
 
   async function readPlaylistCues(set: RekordboxStickSet) {
@@ -751,6 +816,11 @@ export function CueApp() {
     () => (openSet && openTrackId ? (openSet.tracks.find((track) => track.id === openTrackId) ?? null) : null),
     [openSet, openTrackId],
   );
+  const visibleOpenTracks = useMemo(
+    () => (openSet ? filterPlaylistTracks(openSet.tracks, trackFilter) : []),
+    [openSet, trackFilter],
+  );
+  const openTrackSkip = visibleTrackSkip(visibleOpenTracks, openTrack?.id ?? null);
   const selectedFileCount = openSet
     ? tracksForMagicSelection(openSet.tracks, checkedIds, "all").length
     : 0;
@@ -790,10 +860,12 @@ export function CueApp() {
     setOpenSetId(null);
     setOpenTrackId(null);
     setCheckedIds([]);
+    setTrackFilter("");
   }
 
   function openPlaylist(set: RekordboxStickSet) {
     setCheckedIds([]);
+    setTrackFilter("");
     setOpenSetId(set.id);
     setOpenTrackId(firstPlayable(set)?.id ?? null);
   }
@@ -803,9 +875,8 @@ export function CueApp() {
   }
 
   function stepTrack(delta: number) {
-    if (!openSet || !openTrack) return;
-    const index = openSet.tracks.findIndex((track) => track.id === openTrack.id);
-    const next = openSet.tracks[index + delta];
+    if (!openTrack) return;
+    const next = delta < 0 ? openTrackSkip.prev : openTrackSkip.next;
     if (next) setOpenTrackId(next.id);
   }
 
@@ -821,6 +892,11 @@ export function CueApp() {
       if (event.key === "Escape" && !confirmAll && !confirmKind) {
         if (filter && filterRef.current === document.activeElement) {
           setFilter("");
+          return;
+        }
+        if (document.querySelector(".menu-panel")) return;
+        if (lastWrites.length) {
+          setLastWrites([]);
           return;
         }
         if (checkedIds.length) {
@@ -841,6 +917,23 @@ export function CueApp() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  useEffect(() => {
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (!cueDraftCount()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, []);
+
+  useEffect(() => {
+    return subscribeCueSaves((result) => {
+      if (result.status !== "written") return;
+      setSets((current) => applyCuePresenceToStickSets(current, new Map([[result.filePath, result.hasCues]])));
+    });
+  }, []);
 
   return (
     <div className="app">
@@ -874,7 +967,13 @@ export function CueApp() {
                     type="button"
                     className="btn ghost"
                     disabled={stickBusy || reading}
-                    onClick={() => setConfirmKind("eject")}
+                    onClick={() => {
+                      if (cueDraftCount()) {
+                        setError(t("deck.unsavedBlockEject"));
+                        return;
+                      }
+                      setConfirmKind("eject");
+                    }}
                   >
                     {t("library.stick.eject")}
                   </button>
@@ -1014,12 +1113,35 @@ export function CueApp() {
           </ul>
         ) : null}
 
+        {draftView.count > 0 || bulkProgress ? (
+          <div className="cue-session-bar">
+            <p>
+              {bulkProgress
+                ? t("deck.bulkSaving", { done: bulkProgress.done, total: bulkProgress.total })
+                : t("deck.unsavedCount", { count: draftView.count })}
+            </p>
+            <CueTip text={t("deck.bulkSaveTip")}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={Boolean(bulkProgress) || draftView.count === 0}
+                onClick={() => setConfirmKind("bulk")}
+              >
+                {t("deck.bulkSave")}
+              </button>
+            </CueTip>
+          </div>
+        ) : null}
+
         {openSet && stick ? (
           <div className="workspace">
             <PlaylistTracks
               set={openSet}
               selectedId={openTrackId}
               checkedIds={checkedIds}
+              unsavedPaths={unsavedPaths}
+              filter={trackFilter}
+              onFilterChange={setTrackFilter}
               onSelect={selectTrack}
               onCheckedIdsChange={setCheckedIds}
               onBack={closePlaylist}
@@ -1142,6 +1264,8 @@ export function CueApp() {
                 root={stick}
                 onPrev={() => stepTrack(-1)}
                 onNext={() => stepTrack(1)}
+                canPrev={openTrackSkip.canPrev}
+                canNext={openTrackSkip.canNext}
                 onSaved={(filePath, hasCues = true) => {
                   setSets((current) =>
                     applyCuePresenceToStickSets(current, new Map([[filePath, hasCues]]), openSet.id),
@@ -1417,6 +1541,14 @@ export function CueApp() {
               <button type="button" className="btn" onClick={() => void undoLastMagicWrites()}>
                 {t("library.stick.magicUndoAction")}
               </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={t("app.dismiss")}
+                onClick={() => setLastWrites([])}
+              >
+                ×
+              </button>
             </div>
           ) : null}
         </div>
@@ -1446,6 +1578,40 @@ export function CueApp() {
           }
         >
           <p>{magicConfirmBody(confirmAll)}</p>
+        </AppDialog>
+      ) : null}
+
+      {confirmKind === "bulk" ? (
+        <AppDialog
+          title={t("deck.bulkSaveConfirmTitle")}
+          onClose={() => {
+            if (!bulkProgress) setConfirmKind(null);
+          }}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={Boolean(bulkProgress)}
+                onClick={() => setConfirmKind(null)}
+              >
+                {t("library.stick.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={Boolean(bulkProgress) || draftView.count === 0}
+                onClick={() => {
+                  setConfirmKind(null);
+                  void writeCachedCueSession();
+                }}
+              >
+                {t("deck.bulkSaveConfirm", { count: draftView.count })}
+              </button>
+            </>
+          }
+        >
+          <p>{t("deck.bulkSaveConfirmBody", { count: draftView.count })}</p>
         </AppDialog>
       ) : null}
 

@@ -48,9 +48,18 @@ import {
   readStickHotCues,
   readStickPhrases,
   restoreStickHotCues,
-  saveStickHotCues,
 } from "@/lib/stick-cues";
 import { cueRestoreMessageKey, cueWriteMessageKey } from "@/lib/cue-write-status";
+import {
+  clearCueDraft,
+  clearCuePadHistory,
+  cloneCueList,
+  getCueDraft,
+  getCuePadHistory,
+  saveCuePadHistory,
+  upsertCueDraft,
+} from "@/lib/cue-draft-store";
+import { saveCueDraft, subscribeCueSaves } from "@/lib/cue-save-queue";
 import { resolveStickFile } from "@/lib/stick-session";
 import { QUANTIZE_STORAGE_KEY, readLocal, writeLocal } from "@/lib/storage-keys";
 import { desktopVolumeName, volumeFileUrl } from "@/lib/stick-volume-client";
@@ -298,12 +307,16 @@ export function CueDeck({
   onSaved,
   onPrev,
   onNext,
+  canPrev = true,
+  canNext = true,
 }: {
   track: StickTrack;
   root: DirLike;
   onSaved: (filePath: string, hasCues?: boolean) => void;
   onPrev?: () => void;
   onNext?: () => void;
+  canPrev?: boolean;
+  canNext?: boolean;
 }) {
   const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -335,14 +348,15 @@ export function CueDeck({
   const [confirmWrite, setConfirmWrite] = useState<"save" | "restore" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [canRestore, setCanRestore] = useState(false);
-  const [historyLen, setHistoryLen] = useState(0);
-  const [futureLen, setFutureLen] = useState(0);
+  const restoredHistory = getCuePadHistory(track.filePath);
+  const historyRef = useRef<AnlzCue[][]>(restoredHistory?.past ?? []);
+  const futureRef = useRef<AnlzCue[][]>(restoredHistory?.future ?? []);
+  const [historyLen, setHistoryLen] = useState(() => restoredHistory?.past.length ?? 0);
+  const [futureLen, setFutureLen] = useState(() => restoredHistory?.future.length ?? 0);
   const [dragSlot, setDragSlot] = useState<number | null>(null);
   const pendingFlagRef = useRef<{ slot: number; x: number; y: number; moved: boolean } | null>(null);
   const dragOriginRef = useRef<AnlzCue[] | null>(null);
   const dragRecordedRef = useRef(false);
-  const historyRef = useRef<AnlzCue[][]>([]);
-  const futureRef = useRef<AnlzCue[][]>([]);
   const playRef = useRef<() => void>(() => undefined);
   const liveRef = useRef<DeckLive>({
     current: 0,
@@ -362,12 +376,13 @@ export function CueDeck({
   const shownCuesRef = useRef<AnlzCue[]>([]);
 
   useEffect(() => {
-    setCanRestore(false);
-    historyRef.current = [];
-    futureRef.current = [];
-    setHistoryLen(0);
-    setFutureLen(0);
-  }, [track.id, track.filePath]);
+    return () => {
+      saveCuePadHistory(track.filePath, {
+        past: historyRef.current,
+        future: futureRef.current,
+      });
+    };
+  }, [track.filePath]);
 
   useEffect(() => {
     let cancelled = false;
@@ -387,7 +402,14 @@ export function CueDeck({
         if (cancelled) return;
         if (grid?.length) setBeats(grid);
         else setBeats((current) => current ?? grid);
-        if (cues) setHotCues(cues);
+        if (cues) {
+          setHotCues(cues);
+          const cached = getCueDraft(path);
+          if (cached) setManual(cloneCueList(cached.cues));
+        } else {
+          const cached = getCueDraft(path);
+          if (cached) setManual(cloneCueList(cached.cues));
+        }
         const phraseList =
           pdbId && (grid?.length ? grid : null)
             ? await readStickPhrases(root, pdbId, grid ?? [], path)
@@ -452,6 +474,12 @@ export function CueDeck({
   const shownCues = manual ?? baseCues;
   const dirty =
     !cuesMatch(shownCues, hotCues) && (manual != null || !magicPass || overlayCues.length > 0);
+  const shownCueKey = shownCues
+    .map((cue) => `${cue.slot}:${cue.timeMs}:${cue.endMs ?? ""}:${cue.name}`)
+    .join("|");
+  const liveCueKey = hotCues
+    .map((cue) => `${cue.slot}:${cue.timeMs}:${cue.endMs ?? ""}:${cue.name}`)
+    .join("|");
   const noGrid = !loading && !hasGrid;
   const noPhrases = !loading && hasGrid && !(phrases && phrases.length) && Boolean(magicPass);
   const gridTicks = useMemo(() => phaseGridTicks(beats, span, win, zoom), [beats, span, win, zoom]);
@@ -498,16 +526,26 @@ export function CueDeck({
     else audio.pause();
   }
 
+  const persistHistory = useCallback(() => {
+    saveCuePadHistory(track.filePath, {
+      past: historyRef.current,
+      future: futureRef.current,
+    });
+  }, [track.filePath]);
+
   const syncHistory = useCallback(() => {
     setHistoryLen(historyRef.current.length);
     setFutureLen(futureRef.current.length);
-  }, []);
+    persistHistory();
+  }, [persistHistory]);
 
   const clearHistory = useCallback(() => {
     historyRef.current = [];
     futureRef.current = [];
-    syncHistory();
-  }, [syncHistory]);
+    clearCuePadHistory(track.filePath);
+    setHistoryLen(0);
+    setFutureLen(0);
+  }, [track.filePath]);
 
   const pushHistory = useCallback(
     (cues: readonly AnlzCue[]) => {
@@ -548,7 +586,8 @@ export function CueDeck({
     setNote(null);
     setHistoryLen(historyRef.current.length);
     setFutureLen(futureRef.current.length);
-  }, []);
+    persistHistory();
+  }, [persistHistory]);
 
   const redo = useCallback(() => {
     const next = futureRef.current.pop();
@@ -559,7 +598,8 @@ export function CueDeck({
     setNote(null);
     setHistoryLen(historyRef.current.length);
     setFutureLen(futureRef.current.length);
-  }, []);
+    persistHistory();
+  }, [persistHistory]);
 
   const setPadAt = useCallback(
     (slot: number, timeSec: number, name?: string) => {
@@ -856,6 +896,56 @@ export function CueDeck({
     writeQuantize(!quantizeOn);
   }
 
+  useEffect(() => {
+    if (loading || !track.filePath.trim()) return;
+    if (!dirty) {
+      clearCueDraft(track.filePath);
+      return;
+    }
+    upsertCueDraft({
+      filePath: track.filePath,
+      pdbId: pdbIdOf(track),
+      trackId: track.id,
+      title: track.title || track.filePath,
+      cues: shownCues,
+      expectedLiveCues: hotCues,
+      durationMs: track.durationMs,
+      requireGrid: Boolean(magicPass),
+      beats: beats ?? undefined,
+      phrases: phrases ?? undefined,
+    });
+  }, [
+    beats,
+    dirty,
+    hotCues,
+    liveCueKey,
+    loading,
+    magicPass,
+    phrases,
+    shownCueKey,
+    shownCues,
+    track,
+  ]);
+
+  useEffect(() => {
+    return subscribeCueSaves((result) => {
+      if (result.filePath !== track.filePath) return;
+      if (result.status !== "written") {
+        setNote(t(cueWriteMessageKey(result.status)));
+        return;
+      }
+      void (async () => {
+        const cues = (await readStickHotCues(root, pdbIdOf(track), track.filePath)) ?? [];
+        setHotCues(cues);
+        setManual((current) => (current && !cuesMatch(current, cues) ? current : null));
+        if (!getCueDraft(track.filePath)) clearHistory();
+        setCanRestore(true);
+        setNote(t("deck.saved"));
+        onSaved(track.filePath, cues.length > 0);
+      })();
+    });
+  }, [clearHistory, onSaved, root, t, track]);
+
   async function save() {
     setSaving(true);
     setNote(null);
@@ -865,16 +955,21 @@ export function CueDeck({
         setNote(t("deck.saveFailed"));
         return;
       }
-      const pdbId = pdbIdOf(track);
-      const status = await saveStickHotCues(writable, pdbId, shownCues, track.filePath, {
+      upsertCueDraft({
+        filePath: track.filePath,
+        pdbId: pdbIdOf(track),
+        trackId: track.id,
+        title: track.title || track.filePath,
+        cues: shownCues,
+        expectedLiveCues: hotCues,
         durationMs: track.durationMs,
+        requireGrid: Boolean(magicPass),
         beats: beats ?? undefined,
         phrases: phrases ?? undefined,
-        requireGrid: Boolean(magicPass),
-        expectedLiveCues: hotCues,
       });
-      if (status === "written") {
-        const cues = (await readStickHotCues(writable, pdbId, track.filePath)) ?? [];
+      const result = await saveCueDraft(writable, track.filePath);
+      if (result?.status === "written") {
+        const cues = (await readStickHotCues(writable, pdbIdOf(track), track.filePath)) ?? [];
         setHotCues(cues);
         setManual(null);
         clearHistory();
@@ -882,7 +977,7 @@ export function CueDeck({
         setNote(t("deck.saved"));
         onSaved(track.filePath, cues.length > 0);
       } else {
-        setNote(t(cueWriteMessageKey(status)));
+        setNote(t(cueWriteMessageKey(result?.status ?? "rejected")));
       }
     } catch {
       setNote(t("deck.saveFailed"));
@@ -907,6 +1002,8 @@ export function CueDeck({
         setHotCues(cues);
         setManual(null);
         clearHistory();
+        clearCueDraft(track.filePath);
+        clearCuePadHistory(track.filePath);
         setCanRestore(false);
         setNote(t("deck.restored"));
         onSaved(track.filePath, cues.length > 0);
@@ -1122,15 +1219,17 @@ export function CueDeck({
 
       <div className="cue-tools">
         {onPrev ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={onPrev}
-            aria-label={t("deck.prev")}
-            data-tooltip={t("deck.tip.prev")}
-          >
-            ←
-          </button>
+          <CueTip text={t("deck.tip.prev")}>
+            <button
+              type="button"
+              className="btn"
+              onClick={onPrev}
+              disabled={!canPrev}
+              aria-label={t("deck.prev")}
+            >
+              ← {t("deck.prevLabel")}
+            </button>
+          </CueTip>
         ) : null}
         <CueTip text={t("deck.tip.play")}>
           <button type="button" className="btn primary" disabled={!src || audioError} onClick={togglePlay}>
@@ -1138,15 +1237,17 @@ export function CueDeck({
           </button>
         </CueTip>
         {onNext ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={onNext}
-            aria-label={t("deck.next")}
-            data-tooltip={t("deck.tip.next")}
-          >
-            →
-          </button>
+          <CueTip text={t("deck.tip.next")}>
+            <button
+              type="button"
+              className="btn"
+              onClick={onNext}
+              disabled={!canNext}
+              aria-label={t("deck.next")}
+            >
+              {t("deck.nextLabel")} →
+            </button>
+          </CueTip>
         ) : null}
         <div className="mode-bar" role="group" aria-label={t("deck.magic")}>
           {modes.map((mode) => (
