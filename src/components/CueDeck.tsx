@@ -1501,6 +1501,7 @@ export function CueDeck({
               className={["phrase-slice", active ? "is-now" : ""].filter(Boolean).join(" ")}
               style={{ ...box, background: ROLE_COLOR[band.role] }}
               data-tooltip={t("deck.tip.phrase")}
+              aria-label={`${t(ROLE_KEY[band.role])} ${band.bars}`}
               onClick={(event) => onPhaseClick(band, event)}
             >
               <span>{t(ROLE_KEY[band.role])}</span>

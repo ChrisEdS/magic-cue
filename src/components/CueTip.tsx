@@ -5,16 +5,29 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
 type Side = "top" | "bottom";
 
+type HostBox = {
+  left: number;
+  width: number;
+  top: number;
+  bottom: number;
+};
+
 type TipState = {
   text: string;
-  x: number;
-  y: number;
+  host: HostBox;
+  prefer: Side | null;
+};
+
+type TipPlace = {
+  left: number;
+  top: number;
   side: Side;
 };
 
@@ -31,43 +44,60 @@ function placeFrom(host: HTMLElement): TipState | null {
   if (!text) return null;
   const rect = host.getBoundingClientRect();
   if (!(rect.width > 0 || rect.height > 0)) return null;
-  const prefer = host.getAttribute("data-tooltip-side");
-  const side: Side =
-    prefer === "bottom" || (prefer !== "top" && rect.top < 56) ? "bottom" : "top";
+  const preferAttr = host.getAttribute("data-tooltip-side");
+  const prefer: Side | null = preferAttr === "bottom" || preferAttr === "top" ? preferAttr : null;
   return {
     text,
-    x: rect.left + rect.width / 2,
-    y: side === "top" ? rect.top : rect.bottom,
-    side,
+    host: { left: rect.left, width: rect.width, top: rect.top, bottom: rect.bottom },
+    prefer,
   };
+}
+
+function fitTip(tip: TipState, width: number, height: number): TipPlace {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const spaceAbove = tip.host.top - GAP - EDGE;
+  const spaceBelow = vh - tip.host.bottom - GAP - EDGE;
+  let side: Side =
+    tip.prefer ?? (tip.host.top < 56 ? "bottom" : "top");
+  if (side === "top" && height > spaceAbove && spaceBelow > spaceAbove) side = "bottom";
+  else if (side === "bottom" && height > spaceBelow && spaceAbove > spaceBelow) side = "top";
+
+  const maxLeft = Math.max(EDGE, vw - EDGE - width);
+  const centered = tip.host.left + tip.host.width / 2 - width / 2;
+  const left = Math.min(Math.max(EDGE, centered), maxLeft);
+  const rawTop = side === "top" ? tip.host.top - GAP - height : tip.host.bottom + GAP;
+  const maxTop = Math.max(EDGE, vh - EDGE - height);
+  const top = Math.min(Math.max(EDGE, rawTop), maxTop);
+  return { left, top, side };
 }
 
 function CueTipBubble({ tip }: { tip: TipState }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [shift, setShift] = useState(0);
+  const [place, setPlace] = useState<TipPlace | null>(null);
 
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const box = node.getBoundingClientRect();
-    let dx = 0;
-    if (box.left < EDGE) dx = EDGE - box.left;
-    else if (box.right > window.innerWidth - EDGE) dx = window.innerWidth - EDGE - box.right;
-    setShift(dx);
-  }, [tip.text, tip.x, tip.y, tip.side]);
+    const apply = () => {
+      const box = node.getBoundingClientRect();
+      setPlace(fitTip(tip, box.width, box.height));
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => window.removeEventListener("resize", apply);
+  }, [tip]);
+
+  const style: CSSProperties = place
+    ? { left: place.left, top: place.top, visibility: "visible" }
+    : { left: 0, top: 0, visibility: "hidden" };
 
   return (
     <div
       ref={ref}
-      className={["cue-tip", tip.side === "bottom" ? "is-below" : ""].filter(Boolean).join(" ")}
+      className={["cue-tip", place?.side === "bottom" ? "is-below" : ""].filter(Boolean).join(" ")}
       aria-hidden="true"
-      style={{
-        left: tip.x,
-        top: tip.y,
-        transform: `translate(calc(-50% + ${shift}px), ${
-          tip.side === "bottom" ? `${GAP}px` : `calc(-100% - ${GAP}px)`
-        })`,
-      }}
+      style={style}
     >
       {tip.text}
     </div>
@@ -151,7 +181,10 @@ export function CueTipLayer() {
   }, []);
 
   if (!tip) return null;
-  return createPortal(<CueTipBubble tip={tip} />, document.body);
+  return createPortal(
+    <CueTipBubble key={`${tip.text}:${tip.host.left}:${tip.host.top}:${tip.host.width}`} tip={tip} />,
+    document.body,
+  );
 }
 
 /** Wrap disabled controls so the tooltip still has a hover target. */

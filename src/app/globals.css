@@ -794,6 +794,7 @@ button {
 .playlist-open strong {
   font-size: var(--font-title);
   line-height: var(--font-title-lh);
+  overflow-wrap: anywhere;
 }
 
 .playlist-meta {
@@ -1133,6 +1134,7 @@ button {
   justify-content: center;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
   line-height: 1;
 }
 
@@ -1269,6 +1271,7 @@ button {
   margin: 0 0 var(--space-2);
   font-size: var(--font-title);
   line-height: var(--font-title-lh);
+  overflow-wrap: anywhere;
 }
 
 .dialog-body p {
@@ -1326,6 +1329,7 @@ button {
 .track-view-head h2 {
   font-size: var(--font-title);
   line-height: var(--font-title-lh);
+  overflow-wrap: anywhere;
 }
 
 .track-view-title {
@@ -1536,9 +1540,14 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.cue-deck-head > div:first-child {
+  min-width: 0;
+}
+
 .cue-deck-head strong {
   font-size: var(--font-title);
   line-height: var(--font-title-lh);
+  overflow-wrap: anywhere;
 }
 
 .cue-deck-clock {
@@ -1725,10 +1734,30 @@ button {
   color: var(--text);
   overflow: hidden;
   white-space: nowrap;
-  padding: 0 var(--space-2);
+  padding: 0 2px;
   border: 0;
   cursor: pointer;
   text-align: left;
+  container-type: inline-size;
+}
+
+.phrase-slice span,
+.phrase-slice em {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+@container (max-width: 3.75rem) {
+  .phrase-slice em {
+    display: none;
+  }
+}
+
+@container (max-width: 2.15rem) {
+  .phrase-slice span,
+  .phrase-slice em {
+    display: none;
+  }
 }
 
 .phrase-slice em {
@@ -2005,6 +2034,7 @@ button {
 .cue-tip {
   position: fixed;
   z-index: 40;
+  width: max-content;
   max-width: min(var(--toast-max), calc(100vw - var(--space-4)));
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
@@ -2016,6 +2046,7 @@ button {
   letter-spacing: 0.02em;
   pointer-events: none;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cue-tip::before {
@@ -2161,13 +2192,24 @@ button {
 
 @media (max-width: 720px) {
   .topbar {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand lang"
+      "chip chip";
     padding: var(--space-2) var(--space-3);
+  }
+
+  .brand {
+    grid-area: brand;
+  }
+
+  .topbar-end {
+    grid-area: lang;
   }
 
   .topbar-status,
   .stick-chip {
-    grid-column: 1 / -1;
+    grid-area: chip;
     justify-self: stretch;
   }
 
@@ -2239,6 +2281,12 @@ button {
   .playlist-magic.is-groups .btn.compact,
   .library-magic .btn.compact {
     min-width: 0;
+    padding-inline: var(--space-1);
+    letter-spacing: 0.02em;
+  }
+
+  .playlist-magic.is-groups .playlist-more {
+    justify-self: end;
   }
 
   .library-magic {
@@ -2258,6 +2306,14 @@ button {
 
   .pad-row-eh {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .btn.compact {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+    padding-inline: var(--space-1);
   }
 }
 
