@@ -50,7 +50,7 @@ import {
   restoreStickHotCues,
   saveStickHotCues,
 } from "@/lib/stick-cues";
-import { cueWriteMessageKey } from "@/lib/cue-write-status";
+import { cueRestoreMessageKey, cueWriteMessageKey } from "@/lib/cue-write-status";
 import { resolveStickFile } from "@/lib/stick-session";
 import { QUANTIZE_STORAGE_KEY, readLocal, writeLocal } from "@/lib/storage-keys";
 import { desktopVolumeName, volumeFileUrl } from "@/lib/stick-volume-client";
@@ -871,6 +871,7 @@ export function CueDeck({
         beats: beats ?? undefined,
         phrases: phrases ?? undefined,
         requireGrid: Boolean(magicPass),
+        expectedLiveCues: hotCues,
       });
       if (status === "written") {
         const cues = (await readStickHotCues(writable, pdbId, track.filePath)) ?? [];
@@ -913,7 +914,7 @@ export function CueDeck({
         setNote(t("deck.restoreMissing"));
         setCanRestore(false);
       } else {
-        setNote(t("deck.restoreFailed"));
+        setNote(t(cueRestoreMessageKey(status)));
       }
     } catch {
       setNote(t("deck.restoreFailed"));

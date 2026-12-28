@@ -301,6 +301,14 @@ const de = {
   "deck.saveInvalidCues": "Die Cue-Daten sind ungültig. Pads prüfen und erneut sichern.",
   "deck.saveRollbackFailed":
     "Schreiben und Wiederherstellen sind fehlgeschlagen. MagicCue-Backup prüfen, bevor der Stick benutzt wird.",
+  "deck.saveStale":
+    "Die Cues auf dem Stick haben sich geändert. Stick neu laden, dann erneut sichern.",
+  "deck.saveRekordbox":
+    "rekordbox ist offen. rekordbox schließen, dann hier schreiben.",
+  "deck.saveBusy":
+    "Die Player-Bibliothek auf dem Stick ist noch offen. rekordbox schließen oder den Stick dort auswerfen.",
+  "deck.saveLocked":
+    "Der Stick wird gerade beschrieben. Warten, bis SETBUILDER oder das andere Fenster fertig ist.",
   "deck.phaseClearsEH": "Phase schreibt nur A–D. Sichern leert E–H auf dem Stick.",
   "deck.loadFailed": "Analyse ließ sich nicht lesen. Titel neu wählen oder Stick neu verbinden.",
   "deck.undo": "Rückgängig",
@@ -314,12 +322,14 @@ const de = {
   "deck.restoreAria": "Letztes Schreiben auf dem Stick rückgängig",
   "deck.restoreConfirmTitle": "Backup zurückholen?",
   "deck.restoreConfirmBody":
-    "Die Hot Cues dieses Titels werden aus MagicCue-Backup wiederhergestellt. Der aktuelle Stand auf dem Stick wird ersetzt.",
+    "Die Hot Cues dieses Titels kommen aus MagicCue-Backup zurück. Grid und andere Analyse bleiben, wenn sie sich seit dem Schreiben geändert haben.",
   "deck.restoreConfirm": "Zurückholen",
-  "deck.tip.restore": "Holt die ANLZ-Datei aus MagicCue-Backup vom letzten Schreiben.",
+  "deck.tip.restore": "Holt die Hot Cues aus MagicCue-Backup vom letzten Schreiben.",
   "deck.restored": "Cues vom Backup zurückgeholt.",
   "deck.restoreMissing": "Kein Backup für diesen Titel.",
   "deck.restoreFailed": "Backup ließ sich nicht zurückholen.",
+  "deck.restoreStale":
+    "Die Cues auf dem Stick haben sich seit dem letzten Magic-Cue-Schreiben geändert. Nichts zurückgeholt.",
   "deck.loading": "Titel wird geladen…",
   "deck.noAudio": "Diese Datei lässt sich hier nicht abspielen.",
   "deck.noGrid": "Kein Beatgrid in der Analyse. Rekordbox muss den Titel zuerst analysieren.",
@@ -731,6 +741,14 @@ const en: Record<keyof typeof de, string> = {
   "deck.saveInvalidCues": "The cue data is invalid. Check the pads and save again.",
   "deck.saveRollbackFailed":
     "Write and restore both failed. Check MagicCue-Backup before using the stick.",
+  "deck.saveStale":
+    "The cues on the stick have changed. Reload the stick, then save again.",
+  "deck.saveRekordbox":
+    "rekordbox is open. Close rekordbox, then write here.",
+  "deck.saveBusy":
+    "The player library on the stick is still open. Close rekordbox or eject the stick there.",
+  "deck.saveLocked":
+    "The stick is being written. Wait until SETBUILDER or the other window finishes.",
   "deck.phaseClearsEH": "Phase writes A–D only. Save clears E–H on the stick.",
   "deck.loadFailed": "The analysis could not be read. Pick the track again or reconnect the stick.",
   "deck.undo": "Undo",
@@ -744,12 +762,14 @@ const en: Record<keyof typeof de, string> = {
   "deck.restoreAria": "Undo the last write on the stick",
   "deck.restoreConfirmTitle": "Restore the backup?",
   "deck.restoreConfirmBody":
-    "Hot cues for this track are restored from MagicCue-Backup. The current stick state is replaced.",
+    "Hot cues for this track come back from MagicCue-Backup. Grid and other analysis stay if they changed after the write.",
   "deck.restoreConfirm": "Restore",
-  "deck.tip.restore": "Restores the ANLZ file from MagicCue-Backup of the last write.",
+  "deck.tip.restore": "Restores the hot cues from MagicCue-Backup of the last write.",
   "deck.restored": "Cues restored from the backup.",
   "deck.restoreMissing": "No backup for this track.",
   "deck.restoreFailed": "The backup could not be restored.",
+  "deck.restoreStale":
+    "The cues on the stick changed after the last Magic Cue write. Nothing was restored.",
   "deck.loading": "Loading the track…",
   "deck.noAudio": "This file cannot be played here.",
   "deck.noGrid": "No beatgrid in the analysis. Rekordbox has to analyse the track first.",

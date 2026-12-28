@@ -23,6 +23,7 @@ import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import type { MemoryCue } from "@/lib/cue-types";
 import { hasHotCueTag, inspectAnlz } from "@/lib/anlz-inspect";
 import { gateHandWrite, gateMagicWrite } from "@/lib/cue-policy";
+import { cueStatusFromWriteBlock, withStickMutation } from "@/lib/stick-write-guard";
 
 export type CueStickStatus =
   | "written"
@@ -37,8 +38,12 @@ export type CueStickStatus =
   | "no-grid"
   | "rollback-failed"
   | "no-stick"
-  | "no-id";
-export type CueRestoreStatus = "restored" | "missing" | "failed";
+  | "no-id"
+  | "stale"
+  | "rekordbox"
+  | "busy"
+  | "locked";
+export type CueRestoreStatus = "restored" | "missing" | "failed" | "stale" | "rekordbox" | "busy" | "locked";
 
 export type CueWriteOptions = {
   durationMs?: number;
@@ -46,7 +51,22 @@ export type CueWriteOptions = {
   requirePhrases?: boolean;
   beats?: readonly AnlzBeat[];
   phrases?: readonly unknown[];
+  /** Cues last read from the stick. A mismatch means another app wrote first. */
+  expectedLiveCues?: readonly AnlzCue[];
 };
+
+async function withCueMutation<T extends string>(
+  root: DirLike,
+  run: () => Promise<T>,
+): Promise<T | "rekordbox" | "busy" | "locked"> {
+  try {
+    return await withStickMutation(root, run);
+  } catch (error) {
+    const blocked = cueStatusFromWriteBlock(error);
+    if (blocked) return blocked;
+    throw error;
+  }
+}
 
 const DAT = "ANLZ0000.DAT";
 const ANALYSIS_DAT = /^ANLZ\d+\.DAT$/i;
@@ -933,6 +953,15 @@ export async function saveStickBeatGrid(
   deltaMs: number,
   filePath = "",
 ): Promise<CueStickStatus> {
+  return withCueMutation(root, () => saveStickBeatGridUnlocked(root, trackId, deltaMs, filePath));
+}
+
+async function saveStickBeatGridUnlocked(
+  root: DirLike,
+  trackId: number,
+  deltaMs: number,
+  filePath: string,
+): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";
   const dat = await maybeFile(located.dir, located.datName);
@@ -975,6 +1004,15 @@ export async function saveStickAnalyzedGrid(
   trackId: number,
   beats: readonly AnlzBeat[],
   filePath = "",
+): Promise<CueStickStatus> {
+  return withCueMutation(root, () => saveStickAnalyzedGridUnlocked(root, trackId, beats, filePath));
+}
+
+async function saveStickAnalyzedGridUnlocked(
+  root: DirLike,
+  trackId: number,
+  beats: readonly AnlzBeat[],
+  filePath: string,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located || !beats.length) return "missing";
@@ -1022,7 +1060,7 @@ export async function readStickHotCues(root: DirLike, trackId: number, filePath 
 
 /**
  * Rewrite the hot-cue tag of the track's existing ANLZ files.
- * The original bytes are copied into SETBUILDER-Backup first.
+ * The original bytes are copied into MagicCue-Backup first.
  * A mismatched read-back puts those bytes back.
  */
 export async function saveStickHotCues(
@@ -1031,6 +1069,16 @@ export async function saveStickHotCues(
   cues: AnlzCue[],
   filePath = "",
   options: CueWriteOptions = {},
+): Promise<CueStickStatus> {
+  return withCueMutation(root, () => saveStickHotCuesUnlocked(root, trackId, cues, filePath, options));
+}
+
+async function saveStickHotCuesUnlocked(
+  root: DirLike,
+  trackId: number,
+  cues: AnlzCue[],
+  filePath: string,
+  options: CueWriteOptions,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";
@@ -1067,6 +1115,13 @@ export async function saveStickHotCues(
     return "invalid-cues";
   }
 
+  const liveCues = datBytes
+    ? readAnlzHotCues(datBytes)
+    : extBytes
+      ? readAnlzHotCues(extBytes)
+      : [];
+  if (options.expectedLiveCues && !cuesMatch(liveCues, options.expectedLiveCues)) return "stale";
+
   const originals = new Map<FileLike, Uint8Array>();
   const hex = located.folder.replace(/[^0-9A-F]/gi, "").toUpperCase().padStart(8, "0").slice(-8);
   for (const file of [dat, ext]) {
@@ -1092,6 +1147,10 @@ export async function saveStickHotCues(
     return "backup-failed";
   }
 
+  for (const [file, original] of originals) {
+    if (!sameBytes(await readBytes(file), original)) return "stale";
+  }
+
   let status: CueStickStatus = "missing";
   let sawHotTag = false;
   for (const file of originals.keys()) {
@@ -1111,17 +1170,52 @@ export async function saveStickHotCues(
     }
     if (result === "missing-hot-tag") status = sawHotTag ? status : "missing-hot-tag";
   }
+  if (status === "written") {
+    try {
+      for (const [file, suffix] of [
+        [dat, "DAT"],
+        [ext, "EXT"],
+      ] as const) {
+        if (!file) continue;
+        await backup(root, `ANLZ-${hex}.${suffix}.after`, await readBytes(file));
+      }
+    } catch {
+      /* restore still works from the pre-write backup */
+    }
+  }
   return status;
 }
 
+async function restoreCueTags(
+  file: FileLike,
+  backupBytes: Uint8Array,
+  liveBytes: Uint8Array,
+): Promise<"written" | "rejected" | "rollback-failed" | "failed"> {
+  if (inspectAnlz(backupBytes).status !== "ok") return "failed";
+  if (inspectAnlz(liveBytes).status !== "ok") return "failed";
+  const next = writeAnlzHotCues(liveBytes, readAnlzHotCues(backupBytes));
+  if (!next.wrote) return "failed";
+  return commitBytes(file, next.bytes);
+}
+
 /**
- * Copy the last MagicCue-Backup ANLZ files over the live USBANLZ pair.
+ * Put the last Magic Cue hot cues back. If nothing else on the analysis file
+ * changed, the pre-write backup is copied whole. If the grid or other tags
+ * moved, only the hot-cue tags are restored.
  * Does not create a new backup. One level: the backup is the pre-last-write state.
  */
 export async function restoreStickHotCues(
   root: DirLike,
   trackId: number,
   filePath = "",
+): Promise<CueRestoreStatus> {
+  return withCueMutation(root, () => restoreStickHotCuesUnlocked(root, trackId, filePath));
+}
+
+async function restoreStickHotCuesUnlocked(
+  root: DirLike,
+  trackId: number,
+  filePath: string,
 ): Promise<CueRestoreStatus> {
   try {
     const located = await locateAnalysis(root, trackId, filePath);
@@ -1136,16 +1230,33 @@ export async function restoreStickHotCues(
     const datBackup = await maybeFile(backupDir, `ANLZ-${hex}.DAT`);
     const extBackup = await maybeFile(backupDir, `ANLZ-${hex}.EXT`);
     if (!datBackup && !extBackup) return "missing";
+    const datAfter = await maybeFile(backupDir, `ANLZ-${hex}.DAT.after`);
+    const extAfter = await maybeFile(backupDir, `ANLZ-${hex}.EXT.after`);
     const dat = await maybeFile(located.dir, located.datName);
     const ext = await maybeFile(located.dir, pairedExt(located.datName));
     const live = new Map<FileLike, Uint8Array>();
     if (dat) live.set(dat, await readBytes(dat));
     if (ext) live.set(ext, await readBytes(ext));
+
+    if (datAfter && dat) {
+      const afterBytes = await readBytes(datAfter);
+      if (!cuesMatch(readAnlzHotCues(live.get(dat)!), readAnlzHotCues(afterBytes))) return "stale";
+    } else if (extAfter && ext) {
+      const afterBytes = await readBytes(extAfter);
+      if (!cuesMatch(readAnlzHotCues(live.get(ext)!), readAnlzHotCues(afterBytes))) return "stale";
+    }
+
     let restored = false;
     if (datBackup && dat) {
       const backupBytes = await readBytes(datBackup);
-      if (inspectAnlz(backupBytes).status !== "ok") return "failed";
-      const status = await commitBytes(dat, backupBytes);
+      const liveBytes = live.get(dat)!;
+      const afterBytes = datAfter ? await readBytes(datAfter) : null;
+      const unchanged = afterBytes ? sameBytes(liveBytes, afterBytes) : true;
+      const status = unchanged
+        ? inspectAnlz(backupBytes).status !== "ok"
+          ? "failed"
+          : await commitBytes(dat, backupBytes)
+        : await restoreCueTags(dat, backupBytes, liveBytes);
       if (status !== "written") {
         for (const [file, bytes] of live) await restoreOriginal(file, bytes);
         return "failed";
@@ -1154,11 +1265,14 @@ export async function restoreStickHotCues(
     }
     if (extBackup && ext) {
       const backupBytes = await readBytes(extBackup);
-      if (inspectAnlz(backupBytes).status !== "ok") {
-        for (const [file, bytes] of live) await restoreOriginal(file, bytes);
-        return "failed";
-      }
-      const status = await commitBytes(ext, backupBytes);
+      const liveBytes = live.get(ext)!;
+      const afterBytes = extAfter ? await readBytes(extAfter) : null;
+      const unchanged = afterBytes ? sameBytes(liveBytes, afterBytes) : !datAfter;
+      const status = unchanged
+        ? inspectAnlz(backupBytes).status !== "ok"
+          ? "failed"
+          : await commitBytes(ext, backupBytes)
+        : await restoreCueTags(ext, backupBytes, liveBytes);
       if (status !== "written") {
         for (const [file, bytes] of live) await restoreOriginal(file, bytes);
         return "failed";
@@ -1230,6 +1344,15 @@ export async function saveStickMemoryCues(
   trackId: number,
   cues: readonly MemoryCue[],
   filePath = "",
+): Promise<CueStickStatus> {
+  return withCueMutation(root, () => saveStickMemoryCuesUnlocked(root, trackId, cues, filePath));
+}
+
+async function saveStickMemoryCuesUnlocked(
+  root: DirLike,
+  trackId: number,
+  cues: readonly MemoryCue[],
+  filePath: string,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";

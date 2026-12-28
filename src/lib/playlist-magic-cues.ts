@@ -43,6 +43,7 @@ export type PlaylistMagicReady = PlaylistMagicTrackInput & {
   beats: readonly AnlzBeat[];
   phrases: readonly AnlzPhrase[];
   hasCues: boolean;
+  cues: readonly AnlzCue[];
 };
 
 export type PlaylistMagicScan = {
@@ -106,7 +107,12 @@ export type PlaylistMagicIo = {
     filePath: string,
   ) => Promise<readonly AnlzPhrase[] | null>;
   readCues: (pdbId: number, filePath: string) => Promise<readonly AnlzCue[] | null>;
-  writeCues: (pdbId: number, cues: AnlzCue[], filePath: string) => Promise<CueStickStatus>;
+  writeCues: (
+    pdbId: number,
+    cues: AnlzCue[],
+    filePath: string,
+    expectedLiveCues?: readonly AnlzCue[],
+  ) => Promise<CueStickStatus>;
   hasTwoEx?: (pdbId: number, filePath: string) => Promise<boolean>;
   yieldEach?: () => Promise<void>;
   isCancelled?: () => boolean;
@@ -124,8 +130,12 @@ export function stickPlaylistMagicIo(
     readPhrases: (pdbId, beats, filePath) =>
       readStickPhrases(root, pdbId, beats, filePath),
     readCues: (pdbId, filePath) => readStickHotCues(root, pdbId, filePath),
-    writeCues: (pdbId, cues, filePath) =>
-      saveStickHotCues(root, pdbId, cues, filePath, { requireGrid: true, requirePhrases: true }),
+    writeCues: (pdbId, cues, filePath, expectedLiveCues) =>
+      saveStickHotCues(root, pdbId, cues, filePath, {
+        requireGrid: true,
+        requirePhrases: true,
+        expectedLiveCues,
+      }),
     hasTwoEx: (pdbId, filePath) => stickHasTwoEx(root, pdbId, filePath),
     ...extras,
   };
@@ -445,6 +455,7 @@ export async function scanPlaylistMagic(
       beats,
       phrases,
       hasCues: Boolean(cues?.length),
+      cues: cues ?? [],
     });
     await io.yieldEach?.();
   }
@@ -471,7 +482,7 @@ export async function writePlaylistMagic(
       await io.yieldEach?.();
       continue;
     }
-    const status = await io.writeCues(track.pdbId, cues, track.filePath);
+    const status = await io.writeCues(track.pdbId, cues, track.filePath, track.cues);
     if (status === "written") {
       try {
         const back = await io.readCues(track.pdbId, track.filePath);

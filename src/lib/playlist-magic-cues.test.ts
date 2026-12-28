@@ -46,6 +46,7 @@ function ready(overrides: Partial<PlaylistMagicReady> = {}): PlaylistMagicReady 
     beats,
     phrases: song,
     hasCues: false,
+    cues: [],
     ...overrides,
   };
 }

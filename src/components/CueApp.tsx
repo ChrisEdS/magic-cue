@@ -34,6 +34,8 @@ import {
 import { getLearnedMagicRules, subscribeLearnedMagic } from "@/lib/magic-preset-store";
 import type { RekordboxStickSet, StickTrack } from "@/lib/rekordbox-stick";
 import { ensureStickWriteAccess } from "@/lib/stick-access";
+import { cueWriteMessageKey } from "@/lib/cue-write-status";
+import { stickWriteBlock, withStickMutation } from "@/lib/stick-write-guard";
 import {
   readStickHotCues,
   restoreStickHotCues,
@@ -320,6 +322,11 @@ export function CueApp() {
       setStatus(t("library.stick.magicNoStick"));
       return null;
     }
+    const blocked = await stickWriteBlock(writable);
+    if (blocked) {
+      setStatus(t(cueWriteMessageKey(blocked)));
+      return null;
+    }
     return writable;
   }
 
@@ -479,29 +486,31 @@ export function CueApp() {
     });
     await enqueueWork(
       async () => {
-        const scan = await scanPlaylistMagic(inputs, io);
-        const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
-        if (!ready.length) {
-          setStatus(
-            mode === "missing" ? t("library.stick.magicNoneMissing") : t("library.stick.magicNone"),
-          );
-          return;
-        }
-        const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
-        setLastWrites(result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
-        const presence = new Map<string, boolean>();
-        for (const item of result.written) {
-          try {
-            const cues = await readStickHotCues(root, item.pdbId, item.filePath);
-            presence.set(item.filePath, Boolean(cues?.length));
-          } catch {
-            presence.set(item.filePath, false);
+        await withStickMutation(root, async () => {
+          const scan = await scanPlaylistMagic(inputs, io);
+          const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
+          if (!ready.length) {
+            setStatus(
+              mode === "missing" ? t("library.stick.magicNoneMissing") : t("library.stick.magicNone"),
+            );
+            return;
           }
-        }
-        if (presence.size) {
-          setSets((current) => applyCuePresenceToStickSets(current, presence));
-        }
-        magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0, scan.skipped);
+          const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+          setLastWrites(result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
+          const presence = new Map<string, boolean>();
+          for (const item of result.written) {
+            try {
+              const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+              presence.set(item.filePath, Boolean(cues?.length));
+            } catch {
+              presence.set(item.filePath, false);
+            }
+          }
+          if (presence.size) {
+            setSets((current) => applyCuePresenceToStickSets(current, presence));
+          }
+          magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0, scan.skipped);
+        });
       },
       {
         operation: "magic-cues",
@@ -540,29 +549,31 @@ export function CueApp() {
     for (const group of groups) {
       await enqueueWork(
         async () => {
-          const scan = await scanPlaylistMagic(group.tracks, io);
-          const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
-          if (!ready.length) {
-            skipped += mode === "missing" ? scan.existingCount : 0;
-            return;
-          }
-          const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
-          written += result.written.length;
-          failed += result.failed;
-          writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
-          if (mode === "missing") skipped += scan.existingCount;
-          const presence = new Map<string, boolean>();
-          for (const item of result.written) {
-            try {
-              const cues = await readStickHotCues(root, item.pdbId, item.filePath);
-              presence.set(item.filePath, Boolean(cues?.length));
-            } catch {
-              presence.set(item.filePath, false);
+          await withStickMutation(root, async () => {
+            const scan = await scanPlaylistMagic(group.tracks, io);
+            const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
+            if (!ready.length) {
+              skipped += mode === "missing" ? scan.existingCount : 0;
+              return;
             }
-          }
-          if (presence.size) {
-            setSets((current) => applyCuePresenceToStickSets(current, presence));
-          }
+            const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+            written += result.written.length;
+            failed += result.failed;
+            writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
+            if (mode === "missing") skipped += scan.existingCount;
+            const presence = new Map<string, boolean>();
+            for (const item of result.written) {
+              try {
+                const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+                presence.set(item.filePath, Boolean(cues?.length));
+              } catch {
+                presence.set(item.filePath, false);
+              }
+            }
+            if (presence.size) {
+              setSets((current) => applyCuePresenceToStickSets(current, presence));
+            }
+          });
         },
         {
           operation: "magic-cues",
@@ -670,22 +681,24 @@ export function CueApp() {
     if (!root) return;
     await enqueueWork(
       async () => {
-        const presence = new Map<string, boolean>();
-        let restored = 0;
-        for (const item of writes) {
-          const status = await restoreStickHotCues(root, item.pdbId, item.filePath);
-          if (status === "restored") {
-            restored += 1;
-            const cues = await readStickHotCues(root, item.pdbId, item.filePath);
-            presence.set(item.filePath, Boolean(cues?.length));
+        await withStickMutation(root, async () => {
+          const presence = new Map<string, boolean>();
+          let restored = 0;
+          for (const item of writes) {
+            const status = await restoreStickHotCues(root, item.pdbId, item.filePath);
+            if (status === "restored") {
+              restored += 1;
+              const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+              presence.set(item.filePath, Boolean(cues?.length));
+            }
+            await yieldToUi();
           }
-          await yieldToUi();
-        }
-        if (presence.size) {
-          setSets((current) => applyCuePresenceToStickSets(current, presence));
-        }
-        setLastWrites([]);
-        setStatus(t("library.stick.magicUndone", { count: restored }));
+          if (presence.size) {
+            setSets((current) => applyCuePresenceToStickSets(current, presence));
+          }
+          setLastWrites([]);
+          setStatus(t("library.stick.magicUndone", { count: restored }));
+        });
       },
       {
         operation: "magic-cues",

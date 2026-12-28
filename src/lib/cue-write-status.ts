@@ -12,11 +12,19 @@ export function cueWriteMessageKey(status: CueStickStatus): MessageKey {
   if (status === "invalid-cues") return "deck.saveInvalidCues";
   if (status === "no-grid") return "deck.noGrid";
   if (status === "rollback-failed") return "deck.saveRollbackFailed";
+  if (status === "stale") return "deck.saveStale";
+  if (status === "rekordbox") return "deck.saveRekordbox";
+  if (status === "busy") return "deck.saveBusy";
+  if (status === "locked") return "deck.saveLocked";
   return "deck.saveFailed";
 }
 
 export function cueRestoreMessageKey(status: CueRestoreStatus): MessageKey {
   if (status === "restored") return "deck.restored";
   if (status === "missing") return "deck.restoreMissing";
+  if (status === "stale") return "deck.restoreStale";
+  if (status === "rekordbox") return "deck.saveRekordbox";
+  if (status === "busy") return "deck.saveBusy";
+  if (status === "locked") return "deck.saveLocked";
   return "deck.restoreFailed";
 }

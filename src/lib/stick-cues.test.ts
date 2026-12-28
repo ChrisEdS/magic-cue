@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readAnlzBeatGrid, readAnlzHotCues, writeAnlzHotCues } from "./anlz-cues.ts";
+import { readAnlzBeatGrid, readAnlzHotCues, shiftAnlzGrid, writeAnlzHotCues } from "./anlz-cues.ts";
+import { validAnalysisFile } from "./testing/anlz-fixture.ts";
 import { BACKUP_DIR } from "./brand.ts";
 import { localStickVolume } from "./stick-volume-client.ts";
 import { tDe, tEn } from "./i18n/core.ts";
 import type { DirLike, FileLike } from "./rekordbox-stick-write.ts";
+import { STICK_LOCK_NAME } from "./stick-peer-lock.ts";
+import { resetStickWriteGuardForTests, setRekordboxRunningProbe } from "./stick-write-guard.ts";
+import { resetStickWriteLockForTests } from "./stick-write-lock.ts";
 import {
   formatGridReadingNote,
   indexWalkPercent,
@@ -877,4 +881,81 @@ test("magic write without a beatgrid is refused", async () => {
     "no-grid",
   );
   assert.deepEqual([...dat.data], [...original]);
+});
+
+test("a write refuses cues that changed on the stick since the last read", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "written");
+  const status = await saveStickHotCues(
+    root,
+    0x1506b,
+    [{ slot: 1, timeMs: 2000, name: "B" }],
+    "",
+    { expectedLiveCues: [] },
+  );
+  assert.equal(status, "stale");
+  assert.equal((await readStickHotCues(root, 0x1506b))?.[0]?.timeMs, 1000);
+});
+
+test("rekordbox running blocks a cue write", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  setRekordboxRunningProbe(async () => true);
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "rekordbox");
+  assert.deepEqual([...dat.data], [...original]);
+  resetStickWriteGuardForTests();
+});
+
+test("a foreign stick lock blocks a cue write", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const lock = await root.getFileHandle(STICK_LOCK_NAME, { create: true });
+  const writable = await lock.createWritable();
+  await writable.write(
+    new TextEncoder().encode(JSON.stringify({ v: 1, app: "SETBUILDER", token: "other", at: Date.now() })),
+  );
+  await writable.close();
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "locked");
+  assert.deepEqual([...dat.data], [...original]);
+});
+
+test("restore puts hot cues back and keeps a later grid shift", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = validAnalysisFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const beforeGrid = await readStickBeatGrid(root, 0x1506b);
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "written");
+  const shiftedBytes = shiftAnlzGrid(dat.data, null, 5);
+  assert.ok(shiftedBytes);
+  dat.data = shiftedBytes.dat;
+  const shifted = await readStickBeatGrid(root, 0x1506b);
+  assert.notDeepEqual(shifted, beforeGrid);
+  assert.equal(await restoreStickHotCues(root, 0x1506b), "restored");
+  assert.deepEqual(await readStickHotCues(root, 0x1506b), []);
+  assert.deepEqual(await readStickBeatGrid(root, 0x1506b), shifted);
+});
+
+test("restore refuses cues that another app wrote after Magic Cue", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "written");
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 1, timeMs: 2000, name: "B" }]), "written");
+  dat.data = writeAnlzHotCues(dat.data, [{ slot: 2, timeMs: 3000, name: "C" }]).bytes;
+  assert.equal(await restoreStickHotCues(root, 0x1506b), "stale");
+  assert.equal((await readStickHotCues(root, 0x1506b))?.[0]?.timeMs, 3000);
 });
