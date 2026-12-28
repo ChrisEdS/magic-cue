@@ -124,15 +124,9 @@ export async function commitAtomicWrite(id: string): Promise<boolean> {
   try {
     await rename(pending.tmp, pending.target);
     return true;
-  } catch {
-    try {
-      await writeFile(pending.target, await readFile(pending.tmp));
-      await rm(pending.tmp, { force: true }).catch(() => undefined);
-      return true;
-    } catch (error) {
-      await rm(pending.tmp, { force: true }).catch(() => undefined);
-      throw error;
-    }
+  } catch (error) {
+    await rm(pending.tmp, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 

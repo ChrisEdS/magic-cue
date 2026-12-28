@@ -18,12 +18,21 @@ import {
   readStickHotCues,
   readStickPhrases,
   saveStickHotCues,
+  stickHasTwoEx,
   type CueStickStatus,
 } from "@/lib/stick-cues";
+import { shouldWriteMagic } from "@/lib/cue-policy";
 
 export type PlaylistMagicPass = "mix" | "out" | "phase" | "learn";
 export type PlaylistMagicConflict = "skip" | "replace";
-export type PlaylistMagicSkipReason = "no-path" | "no-grid" | "no-phrases";
+export type PlaylistMagicSkipReason =
+  | "no-path"
+  | "no-grid"
+  | "no-phrases"
+  | "unsupported-anlz"
+  | "read-error"
+  | "truncated"
+  | "corrupt";
 
 export type PlaylistMagicTrackInput = {
   pdbId: number;
@@ -63,6 +72,22 @@ export function hasKnownCues(track: { hasCues?: boolean }): boolean {
   return track.hasCues === true;
 }
 
+export function cueStandKnown(track: { hasCues?: boolean }): boolean {
+  return typeof track.hasCues === "boolean";
+}
+
+export function hasNoCues(track: { hasCues?: boolean }): boolean {
+  return track.hasCues === false;
+}
+
+function skipReasonFromRead(error: unknown): PlaylistMagicSkipReason {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "truncated") return "truncated";
+  if (message === "corrupt") return "corrupt";
+  if (message === "unsupported") return "unsupported-anlz";
+  return "read-error";
+}
+
 export function stickCueCoverage(
   tracks: ReadonlyArray<{ hasCues?: boolean }>,
 ): { known: number; total: number } {
@@ -82,6 +107,7 @@ export type PlaylistMagicIo = {
   ) => Promise<readonly AnlzPhrase[] | null>;
   readCues: (pdbId: number, filePath: string) => Promise<readonly AnlzCue[] | null>;
   writeCues: (pdbId: number, cues: AnlzCue[], filePath: string) => Promise<CueStickStatus>;
+  hasTwoEx?: (pdbId: number, filePath: string) => Promise<boolean>;
   yieldEach?: () => Promise<void>;
   isCancelled?: () => boolean;
 };
@@ -98,7 +124,9 @@ export function stickPlaylistMagicIo(
     readPhrases: (pdbId, beats, filePath) =>
       readStickPhrases(root, pdbId, beats, filePath),
     readCues: (pdbId, filePath) => readStickHotCues(root, pdbId, filePath),
-    writeCues: (pdbId, cues, filePath) => saveStickHotCues(root, pdbId, cues, filePath),
+    writeCues: (pdbId, cues, filePath) =>
+      saveStickHotCues(root, pdbId, cues, filePath, { requireGrid: true, requirePhrases: true }),
+    hasTwoEx: (pdbId, filePath) => stickHasTwoEx(root, pdbId, filePath),
     ...extras,
   };
 }
@@ -260,8 +288,12 @@ export async function readPlaylistCueCoverage(
       if (index >= pending.length) return;
       const track = pending[index];
       if (!track) return;
-      const cues = await io.readCues(track.pdbId, track.filePath).catch(() => null);
-      presence.set(track.filePath, Boolean(cues?.length));
+      try {
+        const cues = await io.readCues(track.pdbId, track.filePath);
+        presence.set(track.filePath, Boolean(cues?.length));
+      } catch {
+        // Leave the path unset so the UI keeps the cue stand unknown.
+      }
       const n = (done += 1);
       onProgress?.(n, pending.length, presence);
       if (n % CUE_YIELD_EVERY === 0 || n === pending.length) {
@@ -352,7 +384,11 @@ export function tracksForPlaylistMagicWrite(
   scan: PlaylistMagicScan,
   conflict: PlaylistMagicConflict,
 ): PlaylistMagicReady[] {
-  if (conflict === "skip") return scan.ready.filter((track) => !track.hasCues);
+  if (conflict === "skip") {
+    return scan.ready.filter((track) =>
+      shouldWriteMagic(track.hasCues ? [{ slot: 0, timeMs: 0, name: "" }] : [], "skip"),
+    );
+  }
   return [...scan.ready];
 }
 
@@ -368,19 +404,41 @@ export async function scanPlaylistMagic(
       skipped.push({ filePath: track.filePath, reason: "no-path" });
       continue;
     }
-    const beats = await io.readBeats(track.pdbId, track.filePath);
+    let beats: readonly AnlzBeat[] | null;
+    try {
+      beats = await io.readBeats(track.pdbId, track.filePath);
+    } catch (error) {
+      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+      await io.yieldEach?.();
+      continue;
+    }
     if (!beats?.length) {
       skipped.push({ filePath: track.filePath, reason: "no-grid" });
       await io.yieldEach?.();
       continue;
     }
-    const phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
-    if (!phrases?.length) {
-      skipped.push({ filePath: track.filePath, reason: "no-phrases" });
+    let phrases: readonly AnlzPhrase[] | null;
+    try {
+      phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
+    } catch (error) {
+      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
       await io.yieldEach?.();
       continue;
     }
-    const cues = await io.readCues(track.pdbId, track.filePath);
+    if (!phrases?.length) {
+      const twoEx = io.hasTwoEx ? await io.hasTwoEx(track.pdbId, track.filePath) : false;
+      skipped.push({ filePath: track.filePath, reason: twoEx ? "unsupported-anlz" : "no-phrases" });
+      await io.yieldEach?.();
+      continue;
+    }
+    let cues: readonly AnlzCue[] | null;
+    try {
+      cues = await io.readCues(track.pdbId, track.filePath);
+    } catch (error) {
+      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+      await io.yieldEach?.();
+      continue;
+    }
     ready.push({
       pdbId: track.pdbId,
       filePath: track.filePath,
@@ -414,8 +472,18 @@ export async function writePlaylistMagic(
       continue;
     }
     const status = await io.writeCues(track.pdbId, cues, track.filePath);
-    if (status === "written") written.push({ filePath: track.filePath, pdbId: track.pdbId, cues });
-    else failed += 1;
+    if (status === "written") {
+      try {
+        const back = await io.readCues(track.pdbId, track.filePath);
+        if (!back?.length) {
+          failed += 1;
+        } else {
+          written.push({ filePath: track.filePath, pdbId: track.pdbId, cues });
+        }
+      } catch {
+        failed += 1;
+      }
+    } else failed += 1;
     await io.yieldEach?.();
   }
   return { written, failed };

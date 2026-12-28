@@ -482,8 +482,8 @@ export async function requestStickEject(name: string): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     });
-    const body = (await response.json().catch(() => ({}))) as { ejected?: boolean };
-    if (!response.ok || !body.ejected) throw new Error("eject");
+    const body = (await response.json().catch(() => ({}))) as { ejected?: boolean; error?: string };
+    if (!response.ok || !body.ejected) throw new Error(body.error || "eject");
     // Only after diskutil succeeded — otherwise the stick is still mounted.
     await forgetPersistedStickHandle();
   } finally {
@@ -498,6 +498,6 @@ export async function requestStickRepair(name: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
-  const body = (await response.json().catch(() => ({}))) as { repaired?: boolean };
-  if (!response.ok || !body.repaired) throw new Error("repair");
+  const body = (await response.json().catch(() => ({}))) as { repaired?: boolean; error?: string };
+  if (!response.ok || !body.repaired) throw new Error(body.error || "repair");
 }

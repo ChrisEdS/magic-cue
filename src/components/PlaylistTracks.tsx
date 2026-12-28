@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
+import { FilterField } from "@/components/FilterField";
 import { formatDuration } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/react";
 import { hasKnownCues, stickCueCoverage } from "@/lib/playlist-magic-cues";
@@ -26,7 +27,10 @@ export function PlaylistTracks({
   const { t } = useI18n();
   const [filter, setFilter] = useState("");
   const lastCheckIndex = useRef<number | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
   const coverage = stickCueCoverage(set.tracks);
+  const rowHeight = 56;
+  const windowSize = 80;
   const checked = useMemo(() => new Set(checkedIds), [checkedIds]);
   const visible = useMemo(() => {
     const query = filter.trim().toLowerCase();
@@ -84,12 +88,12 @@ export function PlaylistTracks({
             <span style={{ width: `${Math.round((coverage.known / coverage.total) * 100)}%` }} />
           </div>
         ) : null}
-        <input
-          className="filter"
+        <FilterField
           value={filter}
-          onChange={(event) => setFilter(event.target.value)}
+          onChange={setFilter}
           placeholder={t("library.stick.trackFilterPlaceholder")}
-          aria-label={t("library.stick.trackFilterAria")}
+          ariaLabel={t("library.stick.trackFilterAria")}
+          clearLabel={t("library.stick.filterClear")}
         />
         <div className="track-select-bar">
           <button type="button" className="btn ghost" onClick={selectVisible} disabled={visible.length === 0}>
@@ -107,55 +111,79 @@ export function PlaylistTracks({
         {batch}
       </header>
       {visible.length === 0 ? <p className="empty-copy">{t("library.stick.trackFilterNone")}</p> : null}
-      <ul className="track-list">
-        {visible.map((track) => {
-          const cued = hasKnownCues(track);
-          const selected = selectedId === track.id;
-          const isChecked = checked.has(track.id);
-          const index = set.tracks.findIndex((item) => item.id === track.id) + 1;
-          const name = track.title || track.filePath;
+      <ul
+        className="track-list"
+        onScroll={(event: UIEvent<HTMLUListElement>) => setScrollTop(event.currentTarget.scrollTop)}
+      >
+        {(() => {
+          const virtual = visible.length > windowSize;
+          const start = virtual ? Math.max(0, Math.floor(scrollTop / rowHeight) - 8) : 0;
+          const end = virtual ? Math.min(visible.length, start + windowSize + 16) : visible.length;
+          const slice = visible.slice(start, end);
           return (
-            <li key={track.id}>
-              <div className={["track-line", selected ? "is-selected" : ""].filter(Boolean).join(" ")}>
-                <label className="track-check">
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    aria-label={t("library.stick.trackCheckAria", { name })}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      toggleCheck(track, event.shiftKey);
-                    }}
-                    onChange={() => undefined}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={["track-row", selected ? "is-selected" : ""].filter(Boolean).join(" ")}
-                  onClick={() => onSelect(track)}
-                >
-                  <span className="track-index">{String(index).padStart(2, "0")}</span>
-                  <span className="track-meta">
-                    <strong>{name}</strong>
-                    <span>
-                      {[track.artist, track.bpm ? `${track.bpm} BPM` : ""].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                  <span className="track-side">
-                    <span
-                      className={["track-cue", cued ? "is-on" : ""].join(" ")}
-                      aria-label={cued ? t("library.stick.hasCues") : t("library.stick.noCues")}
-                    >
-                      {cued ? "✓" : ""}
-                    </span>
-                    <span className="track-time">{formatDuration(track.durationMs)}</span>
-                  </span>
-                </button>
-              </div>
-            </li>
+            <>
+              {virtual ? <li aria-hidden="true" style={{ height: start * rowHeight }} /> : null}
+              {slice.map((track) => {
+                const cued = hasKnownCues(track);
+                const unknown = track.hasCues === undefined;
+                const selected = selectedId === track.id;
+                const isChecked = checked.has(track.id);
+                const index = set.tracks.findIndex((item) => item.id === track.id) + 1;
+                const name = track.title || track.filePath;
+                return (
+                  <li key={track.id}>
+                    <div className={["track-line", selected ? "is-selected" : ""].filter(Boolean).join(" ")}>
+                      <label className="track-check">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          aria-label={t("library.stick.trackCheckAria", { name })}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            toggleCheck(track, event.shiftKey);
+                          }}
+                          onChange={() => undefined}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className={["track-row", selected ? "is-selected" : ""].filter(Boolean).join(" ")}
+                        onClick={() => onSelect(track)}
+                      >
+                        <span className="track-index">{String(index).padStart(2, "0")}</span>
+                        <span className="track-meta">
+                          <strong>{name}</strong>
+                          <span>
+                            {[track.artist, track.bpm ? t("library.stick.bpm", { bpm: track.bpm }) : ""]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                        <span className="track-side">
+                          <span
+                            className={["track-cue", cued ? "is-on" : ""].join(" ")}
+                            aria-label={
+                              unknown
+                                ? t("library.stick.cuesUnknown")
+                                : cued
+                                  ? t("library.stick.hasCues")
+                                  : t("library.stick.noCues")
+                            }
+                          >
+                            {cued ? "✓" : unknown ? "…" : ""}
+                          </span>
+                          <span className="track-time">{formatDuration(track.durationMs)}</span>
+                        </span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+              {virtual ? <li aria-hidden="true" style={{ height: Math.max(0, visible.length - end) * rowHeight }} /> : null}
+            </>
           );
-        })}
+        })()}
       </ul>
     </section>
   );

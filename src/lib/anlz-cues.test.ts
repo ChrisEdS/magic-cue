@@ -104,8 +104,8 @@ test("hot cues round-trip at an exact millisecond and leave memory cues alone", 
   );
   assert.equal(
     cuesMatch(cues, [
-      { slot: 3, timeMs: 800, name: "" },
-      { slot: 0, timeMs: 125_000, name: "" },
+      { slot: 3, timeMs: 800, name: "Intro" },
+      { slot: 0, timeMs: 125_000, name: "Drop" },
     ]),
     true,
   );

@@ -187,7 +187,7 @@ test("write only stores Mix/Out maps for the chosen tracks", async () => {
   const io: PlaylistMagicIo = {
     readBeats: async () => beats,
     readPhrases: async () => song,
-    readCues: async () => [],
+    readCues: async () => (wrote.length ? [{ slot: 0, timeMs: 0, name: "Start" }] : []),
     writeCues: async (_pdbId, cues, path) => {
       wrote.push(path);
       assert.ok(cues.length > 0);
@@ -303,6 +303,24 @@ test("read playlist cue coverage is path-first and treats empty ANLZ as missing"
   assert.equal(reads.sort().join("\n"), ["/Contents/cued.mp3", "/Contents/empty.mp3"].join("\n"));
   assert.equal(presence.get("/Contents/cued.mp3"), true);
   assert.equal(presence.get("/Contents/empty.mp3"), false);
+});
+
+test("a cue read error leaves the path unknown instead of empty", async () => {
+  const io: Pick<PlaylistMagicIo, "readCues"> = {
+    readCues: async (_pdbId, path) => {
+      if (path.endsWith("bad.mp3")) throw new Error("truncated");
+      return [];
+    },
+  };
+  const presence = await readPlaylistCueCoverage(
+    [
+      { pdbId: 1, filePath: "/Contents/bad.mp3" },
+      { pdbId: 2, filePath: "/Contents/ok.mp3" },
+    ],
+    io,
+  );
+  assert.equal(presence.has("/Contents/bad.mp3"), false);
+  assert.equal(presence.get("/Contents/ok.mp3"), false);
 });
 
 test("read playlist cue coverage reports done/total while files open", async () => {

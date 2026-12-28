@@ -97,7 +97,11 @@ function readPcob(data: Uint8Array, tag: Tag): AnlzCue[] {
     const hot = view.getUint32(offset + 12, false);
     const timeMs = view.getUint32(offset + 32, false);
     const endMs = loopEnd(timeMs, view.getUint32(offset + 36, false));
-    const slot = hot >= 1 && hot <= CUE_SLOT_COUNT ? hot - 1 : cues.length;
+    if (hot < 1 || hot > CUE_SLOT_COUNT) {
+      offset += length;
+      continue;
+    }
+    const slot = hot - 1;
     if (timeMs !== 0xffffffff) cues.push({ slot, timeMs, name: "", ...(endMs == null ? {} : { endMs }) });
     offset += length;
   }
@@ -117,7 +121,11 @@ function readPco2(data: Uint8Array, tag: Tag): AnlzCue[] {
     const endMs = loopEnd(timeMs, view.getUint32(offset + 24, false));
     const nameBytes = view.getUint32(offset + 40, false);
     const name = utf16be(data, offset + 44, Math.min(nameBytes, length - 44));
-    const slot = hot >= 1 && hot <= CUE_SLOT_COUNT ? hot - 1 : cues.length;
+    if (hot < 1 || hot > CUE_SLOT_COUNT) {
+      offset += length;
+      continue;
+    }
+    const slot = hot - 1;
     if (timeMs !== 0xffffffff) cues.push({ slot, timeMs, name, ...(endMs == null ? {} : { endMs }) });
     offset += length;
   }
@@ -992,7 +1000,12 @@ export function cuesMatch(left: readonly AnlzCue[], right: readonly AnlzCue[]): 
     if (!other) return false;
     const end = cue.endMs != null && cue.endMs > cue.timeMs ? cue.endMs : 0xffffffff;
     const otherEnd = other.endMs != null && other.endMs > other.timeMs ? other.endMs : 0xffffffff;
-    return cue.slot === other.slot && cue.timeMs === other.timeMs && end === otherEnd;
+    return (
+      cue.slot === other.slot &&
+      cue.timeMs === other.timeMs &&
+      end === otherEnd &&
+      cue.name === other.name
+    );
   });
 }
 

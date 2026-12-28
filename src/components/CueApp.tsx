@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AppDialog } from "@/components/AppDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { CueDeck } from "@/components/CueDeck";
+import { FilterField } from "@/components/FilterField";
 import { MagicCuePlaylistMenu } from "@/components/MagicCuePlaylistMenu";
 import { PlaylistTracks } from "@/components/PlaylistTracks";
 import { formatDuration } from "@/lib/format";
@@ -12,6 +13,7 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
+  hasNoCues,
   learnPlaylistMagic,
   libraryMagicTrackGroups,
   preserveKnownCues,
@@ -132,13 +134,15 @@ export function CueApp() {
       if (response.ok) {
         const payload = (await response.json()) as { volumes?: PioneerVolumeInfo[] };
         if (Array.isArray(payload.volumes)) setVolumes(payload.volumes);
+      } else {
+        setError(t("library.stick.volumesFailed"));
       }
     } catch {
       /* browser without the desktop volume API */
     } finally {
       setVolumesLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadStick = useCallback(
     async (handle: PersistableDir) => {
@@ -185,7 +189,7 @@ export function CueApp() {
       } catch (caught) {
         if (desktopVolumeName(handle) && isAbsentStickMiss(caught)) {
           clearSavedVolumeName();
-          setError(t("library.stick.notMounted.text"));
+          setError(`${t("library.stick.notMounted.text")} ${t("library.stick.notMounted.hint")}`);
         } else {
           setError(errorText(caught, t, "exports.stick.notFound"));
         }
@@ -275,8 +279,8 @@ export function CueApp() {
       resetLibrary();
       setStatus(t("library.stick.ejected", { name: volumeName }));
       await refreshVolumes();
-    } catch {
-      setError(t("library.stick.ejectFailed"));
+    } catch (caught) {
+      setError(errorText(caught, t, "library.stick.ejectFailed"));
       setStatus(null);
     } finally {
       setStickBusy(false);
@@ -291,8 +295,10 @@ export function CueApp() {
     try {
       await requestStickRepair(volumeName);
       setStatus(t("library.stick.repaired", { name: volumeName }));
-    } catch {
-      setError(t("library.stick.repairFailed"));
+      const handle = stickRef.current;
+      if (handle) await loadStick(handle);
+    } catch (caught) {
+      setError(errorText(caught, t, "library.stick.repairFailed"));
       setStatus(null);
     } finally {
       setStickBusy(false);
@@ -359,6 +365,7 @@ export function CueApp() {
     result: { written: { length: number }; failed: number },
     pass: PlaylistMagicPass,
     skippedExisting = 0,
+    skipped: { reason: string }[] = [],
   ) {
     const passLabel =
       pass === "out"
@@ -387,10 +394,21 @@ export function CueApp() {
             written: String(result.written.length),
             pass: passLabel,
           });
+    const grid = skipped.filter((item) => item.reason === "no-grid").length;
+    const phrases = skipped.filter((item) => item.reason === "no-phrases").length;
+    const other = skipped.length - grid - phrases;
+    const skipNote =
+      skipped.length > 0
+        ? ` ${t("library.stick.magicSkipped", {
+            grid: String(grid),
+            phrases: String(phrases),
+            other: String(other),
+          })}`
+        : "";
     setStatus(
       result.failed
-        ? `${done} ${t("library.stick.magicFailed", { failed: String(result.failed) })}`
-        : done,
+        ? `${done} ${t("library.stick.magicFailed", { failed: String(result.failed) })}${skipNote}`
+        : `${done}${skipNote}`,
     );
   }
 
@@ -471,13 +489,19 @@ export function CueApp() {
         }
         const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
         setLastWrites(result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
-        setSets((current) =>
-          applyCuePresenceToStickSets(
-            current,
-            new Map(result.written.map((item) => [item.filePath, true])),
-          ),
-        );
-        magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0);
+        const presence = new Map<string, boolean>();
+        for (const item of result.written) {
+          try {
+            const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+            presence.set(item.filePath, Boolean(cues?.length));
+          } catch {
+            presence.set(item.filePath, false);
+          }
+        }
+        if (presence.size) {
+          setSets((current) => applyCuePresenceToStickSets(current, presence));
+        }
+        magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0, scan.skipped);
       },
       {
         operation: "magic-cues",
@@ -527,12 +551,18 @@ export function CueApp() {
           failed += result.failed;
           writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
           if (mode === "missing") skipped += scan.existingCount;
-          setSets((current) =>
-            applyCuePresenceToStickSets(
-              current,
-              new Map(result.written.map((item) => [item.filePath, true])),
-            ),
-          );
+          const presence = new Map<string, boolean>();
+          for (const item of result.written) {
+            try {
+              const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+              presence.set(item.filePath, Boolean(cues?.length));
+            } catch {
+              presence.set(item.filePath, false);
+            }
+          }
+          if (presence.size) {
+            setSets((current) => applyCuePresenceToStickSets(current, presence));
+          }
         },
         {
           operation: "magic-cues",
@@ -695,7 +725,7 @@ export function CueApp() {
       libraryMagic: {
         playlists: next.length,
         fileCount: tracks.length,
-        missingCount: tracks.filter((track) => !hasKnownCues(track)).length,
+        missingCount: tracks.filter((track) => hasNoCues(track)).length,
       },
     };
   }, [coverageFilter, filter, kind, sets]);
@@ -720,7 +750,7 @@ export function CueApp() {
     ? openSet.tracks.filter((track) => track.filePath.trim()).length
     : 0;
   const openMissingCount = openSet
-    ? openSet.tracks.filter((track) => track.filePath.trim() && !hasKnownCues(track)).length
+    ? openSet.tracks.filter((track) => track.filePath.trim() && hasNoCues(track)).length
     : 0;
 
   useEffect(() => {
@@ -776,6 +806,10 @@ export function CueApp() {
         filterRef.current?.focus();
       }
       if (event.key === "Escape" && !confirmAll && !confirmKind) {
+        if (filter && filterRef.current === document.activeElement) {
+          setFilter("");
+          return;
+        }
         if (checkedIds.length) {
           setCheckedIds([]);
           return;
@@ -1137,13 +1171,13 @@ export function CueApp() {
               </article>
             </div>
             <div className="playlist-toolbar">
-              <input
-                ref={filterRef}
-                className="filter"
+              <FilterField
+                inputRef={filterRef}
                 value={filter}
-                onChange={(event) => setFilter(event.target.value)}
+                onChange={setFilter}
                 placeholder={t("library.stick.filterPlaceholder")}
-                aria-label={t("library.stick.filterAria")}
+                ariaLabel={t("library.stick.filterAria")}
+                clearLabel={t("library.stick.filterClear")}
               />
               <div className="kind-switch" role="group" aria-label={t("library.stick.filterKindAria")}>
                 {(["all", "playlist", "history"] as const).map((value) => (
@@ -1252,7 +1286,7 @@ export function CueApp() {
                 const fileCount = set.tracks.filter((track) => track.filePath.trim()).length;
                 const coverage = stickCueCoverage(set.tracks);
                 const missingCount = set.tracks.filter(
-                  (track) => track.filePath.trim() && !hasKnownCues(track),
+                  (track) => track.filePath.trim() && hasNoCues(track),
                 ).length;
                 const magicJob = magicJobForPlaylist(workQueue.jobs, set.id);
                 const cueScanForSet = cueScan && cueScan.setId === set.id ? cueScan : null;
@@ -1331,6 +1365,8 @@ export function CueApp() {
           </>
         ) : reading ? (
           <p className="empty-copy">{t("library.stick.readingHint")}</p>
+        ) : stickReady && sets.length === 0 ? (
+          <p className="empty-copy">{t("library.stick.libraryEmpty")}</p>
         ) : stickReady ? (
           <p className="empty-copy">{t("library.stick.filterNone")}</p>
         ) : null}
@@ -1341,6 +1377,18 @@ export function CueApp() {
           {error ? (
             <div className="toast error" role="alert">
               <p>{error}</p>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setError(null);
+                  void refreshVolumes();
+                  const handle = stickRef.current;
+                  if (handle) void loadStick(handle);
+                }}
+              >
+                {t("library.stick.retry")}
+              </button>
               <button type="button" className="icon-btn" aria-label={t("app.dismiss")} onClick={() => setError(null)}>
                 ×
               </button>

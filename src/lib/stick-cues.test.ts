@@ -828,3 +828,53 @@ test("a desktop index locates analysis under a hidden .PIONEER folder", async ()
     globalThis.fetch = original;
   }
 });
+
+test("a truncated analysis file is not written", async () => {
+  const original = emptyHotCueFile().slice(0, 30);
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  const status = await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]);
+  assert.equal(status, "truncated");
+  assert.deepEqual([...dat.data], [...original]);
+});
+
+test("a file without a hot-cue tag stays untouched", async () => {
+  const pathTagBytes = (() => {
+    const tag = new Uint8Array(24);
+    const view = new DataView(tag.buffer);
+    tag.set(ascii("PQTZ"), 0);
+    view.setUint32(4, 0x18, false);
+    view.setUint32(8, 24, false);
+    return tag;
+  })();
+  const file = new Uint8Array(28 + pathTagBytes.length);
+  const view = new DataView(file.buffer);
+  file.set(ascii("PMAI"), 0);
+  view.setUint32(4, 28, false);
+  view.setUint32(8, file.length, false);
+  file.set(pathTagBytes, 28);
+  const dat = new MemoryFile("ANLZ0000.DAT", file.slice());
+  const root = stickWith(dat);
+  const before = dat.data.slice();
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }]), "missing-hot-tag");
+  assert.deepEqual([...dat.data], [...before]);
+});
+
+test("invalid cue slots are refused before any write", async () => {
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  assert.equal(await saveStickHotCues(root, 0x1506b, [{ slot: 9, timeMs: 1000, name: "A" }]), "invalid-cues");
+  assert.deepEqual([...dat.data], [...original]);
+});
+
+test("magic write without a beatgrid is refused", async () => {
+  const original = emptyHotCueFile();
+  const dat = new MemoryFile("ANLZ0000.DAT", original.slice());
+  const root = stickWith(dat);
+  assert.equal(
+    await saveStickHotCues(root, 0x1506b, [{ slot: 0, timeMs: 1000, name: "A" }], "", { requireGrid: true }),
+    "no-grid",
+  );
+  assert.deepEqual([...dat.data], [...original]);
+});

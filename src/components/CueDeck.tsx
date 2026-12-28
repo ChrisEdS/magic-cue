@@ -49,6 +49,7 @@ import {
   restoreStickHotCues,
   saveStickHotCues,
 } from "@/lib/stick-cues";
+import { cueWriteMessageKey } from "@/lib/cue-write-status";
 import { resolveStickFile } from "@/lib/stick-session";
 import { QUANTIZE_STORAGE_KEY, readLocal, writeLocal } from "@/lib/storage-keys";
 import { desktopVolumeName, volumeFileUrl } from "@/lib/stick-volume-client";
@@ -374,24 +375,29 @@ export function CueDeck({
     const gridPromise = pdbId ? readStickBeatGrid(root, pdbId, path) : Promise.resolve(null);
     const cuesPromise = pdbId ? readStickHotCues(root, pdbId, path) : Promise.resolve(null);
     void (async () => {
-      const url = await urlPromise;
-      if (cancelled) return;
-      const playable = Boolean(url) && (Boolean(volumeOf(root)) || isPlayableStickAudio(path));
-      if (!playable) setAudioError(true);
-      else setSrc(url);
-      const [grid, cues] = await Promise.all([gridPromise, cuesPromise]);
-      if (cancelled) return;
-      if (grid?.length) setBeats(grid);
-      else setBeats((current) => current ?? grid);
-      if (cues) setHotCues(cues);
-      const phraseList =
-        pdbId && (grid?.length ? grid : null)
-          ? await readStickPhrases(root, pdbId, grid ?? [], path)
-          : null;
-      if (cancelled) return;
-      if (phraseList?.length) setPhrases(phraseList);
-      else setPhrases((current) => current ?? phraseList);
-      setLoading(false);
+      try {
+        const url = await urlPromise;
+        if (cancelled) return;
+        const playable = Boolean(url) && (Boolean(volumeOf(root)) || isPlayableStickAudio(path));
+        if (!playable) setAudioError(true);
+        else setSrc(url);
+        const [grid, cues] = await Promise.all([gridPromise, cuesPromise]);
+        if (cancelled) return;
+        if (grid?.length) setBeats(grid);
+        else setBeats((current) => current ?? grid);
+        if (cues) setHotCues(cues);
+        const phraseList =
+          pdbId && (grid?.length ? grid : null)
+            ? await readStickPhrases(root, pdbId, grid ?? [], path)
+            : null;
+        if (cancelled) return;
+        if (phraseList?.length) setPhrases(phraseList);
+        else setPhrases((current) => current ?? phraseList);
+      } catch {
+        if (!cancelled) setNote(t("deck.loadFailed"));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     })();
     return () => {
       cancelled = true;
@@ -858,16 +864,22 @@ export function CueDeck({
         return;
       }
       const pdbId = pdbIdOf(track);
-      const status = await saveStickHotCues(writable, pdbId, shownCues, track.filePath);
+      const status = await saveStickHotCues(writable, pdbId, shownCues, track.filePath, {
+        durationMs: track.durationMs,
+        beats: beats ?? undefined,
+        phrases: phrases ?? undefined,
+        requireGrid: Boolean(magicPass),
+      });
       if (status === "written") {
-        setHotCues(shownCues);
+        const cues = (await readStickHotCues(writable, pdbId, track.filePath)) ?? [];
+        setHotCues(cues);
         setManual(null);
         clearHistory();
         setCanRestore(true);
         setNote(t("deck.saved"));
-        onSaved(track.filePath);
+        onSaved(track.filePath, cues.length > 0);
       } else {
-        setNote(t("deck.saveFailed"));
+        setNote(t(cueWriteMessageKey(status)));
       }
     } catch {
       setNote(t("deck.saveFailed"));
@@ -974,7 +986,7 @@ export function CueDeck({
         <div>
           <strong>{track.title || track.filePath}</strong>
           <p>
-            {[track.artist, track.bpm ? `${track.bpm} BPM` : ""].filter(Boolean).join(" · ")}
+            {[track.artist, track.bpm ? t("library.stick.bpm", { bpm: track.bpm }) : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div className="cue-deck-clock">
@@ -1309,6 +1321,7 @@ export function CueDeck({
       {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
       {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
       {uiMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
+      {uiMode === "phase" && dirty ? <p className="deck-note">{t("deck.phaseClearsEH")}</p> : null}
       {uiMode === "learn" && !overlay.length ? <p className="deck-note">{t("deck.learnEmpty")}</p> : null}
       {note ? <p className="deck-note">{note}</p> : null}
 
