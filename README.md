@@ -6,7 +6,7 @@ Lokale App für rekordbox-USB-Sticks: sie liest Phrasen und Beatgrids aus den AN
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 [![Build](https://img.shields.io/badge/build-TODO-lightgrey)](#)
 
-Aktuelle Version im Repo: `0.2.10`. Das neueste GitHub-Release ist `0.2.9`. Eine `LICENSE`-Datei liegt nicht im Repo; `package.json` nennt MIT. CI-Badges: `[TODO]`.
+Aktuelle Version im Repo: `0.2.10`. Das neueste GitHub-Release ist `0.2.10`. Eine `LICENSE`-Datei liegt nicht im Repo; `package.json` nennt MIT. CI-Badges: `[TODO]`.
 
 ## Features
 
