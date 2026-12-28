@@ -59,23 +59,30 @@ function Menu({
       const below = floor - box.bottom - gap;
       const above = box.top - gap;
       if (panel instanceof HTMLElement) {
+        const scrollTop = panel.scrollTop;
         panel.style.maxHeight = "";
         const cssMax = Number.parseFloat(getComputedStyle(panel).maxHeight) || panel.scrollHeight;
         const content = Math.min(panel.scrollHeight, cssMax);
         const openUp = below < content && above > below;
         const available = Math.max(120, openUp ? above : below);
         panel.style.maxHeight = `${Math.min(cssMax, available)}px`;
+        panel.scrollTop = scrollTop;
         setUp(openUp);
       } else {
         setUp(below < 360 && above > below);
       }
     };
+    const onScroll = (event: Event) => {
+      const panel = root.current?.querySelector(".menu-panel");
+      if (panel && event.target instanceof Node && panel.contains(event.target)) return;
+      place();
+    };
     place();
     window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [open]);
 
@@ -139,7 +146,14 @@ function MenuItem({
   onClick: () => void;
 }) {
   return (
-    <button type="button" role="menuitem" className="menu-item" disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      role="menuitem"
+      className="menu-item"
+      disabled={disabled}
+      title={hint}
+      onClick={onClick}
+    >
       <strong>{title}</strong>
       <span>{hint}</span>
     </button>

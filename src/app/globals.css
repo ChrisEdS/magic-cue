@@ -1169,6 +1169,7 @@ button {
   max-height: min(72vh, calc(100vh - var(--space-7) - var(--space-7)));
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--panel);
   border: 1px solid var(--line);
   padding: 0;
@@ -1177,15 +1178,31 @@ button {
 
 .menu-item {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
+  min-width: 0;
   text-align: left;
   width: 100%;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
   color: var(--text);
-  padding: var(--space-3);
+  padding: var(--space-1) var(--space-3);
   cursor: pointer;
+}
+
+.menu-item strong {
+  font-size: var(--font-row);
+  line-height: var(--font-row-lh);
+}
+
+.menu-item span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
 }
 
 .menu-up .menu-panel {
@@ -1220,8 +1237,15 @@ button {
 .menu-tip,
 .menu-prereq {
   padding: var(--space-2) var(--space-3);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.menu-tip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .dialog-backdrop {
