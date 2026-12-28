@@ -52,7 +52,13 @@ export function FilterField({
         aria-label={ariaLabel}
       />
       {value ? (
-        <button type="button" className="filter-clear" aria-label={clearLabel} onClick={clear}>
+        <button
+          type="button"
+          className="filter-clear"
+          aria-label={clearLabel}
+          data-tooltip={clearLabel}
+          onClick={clear}
+        >
           ×
         </button>
       ) : null}

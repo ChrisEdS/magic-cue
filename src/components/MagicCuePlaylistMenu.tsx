@@ -73,6 +73,7 @@ function Menu({
         type="button"
         className="menu-trigger"
         aria-label={ariaLabel}
+        data-tooltip={ariaLabel}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}

@@ -833,7 +833,7 @@ export function CueApp() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <BrandMark size={28} title={t("app.logoAlt")} />
+          <BrandMark size={32} title={t("app.logoAlt")} />
           <div className="brand-copy">
             <h1>{t("app.title")}</h1>
             <p>{t("app.tagline")}</p>
@@ -844,12 +844,7 @@ export function CueApp() {
             <span className="stick-dot" aria-hidden="true" />
             <div>
               <strong>{displayName}</strong>
-              <p>
-                {t("library.stick.playlistsLoaded", { count: sets.length })}
-                {overall.total
-                  ? ` · ${t("library.stick.coverage", { known: overall.known, total: overall.total })}`
-                  : ""}
-              </p>
+              <p>{t("library.stick.playlistsLoaded", { count: sets.length })}</p>
             </div>
             <div className="stick-chip-actions">
               {volumeName ? (
@@ -906,20 +901,20 @@ export function CueApp() {
               <li>
                 <span>01</span>
                 <strong>{t("library.stick.stepPlug")}</strong>
-                {t("library.stick.onboardPlug")}
+                <p>{t("library.stick.onboardPlug")}</p>
               </li>
               <li>
                 <span>02</span>
                 <strong>{t("library.stick.stepPick")}</strong>
-                {t("library.stick.onboardPick")}
+                <p>{t("library.stick.onboardPick")}</p>
               </li>
               <li>
                 <span>03</span>
                 <strong>{t("library.stick.stepCue")}</strong>
-                {t("app.tagline")}
+                <p>{t("app.tagline")}</p>
               </li>
             </ol>
-            {volumesLoading ? <p>{t("library.stick.volumesLoading")}</p> : null}
+            {volumesLoading ? <p className="empty-copy">{t("library.stick.volumesLoading")}</p> : null}
             {volumes.length > 0 ? (
               <ul className="volume-grid" aria-label={t("library.stick.volumesAria")}>
                 {volumes.map((volume) => (
@@ -976,10 +971,12 @@ export function CueApp() {
             aria-valuemax={progressTotal || 100}
             aria-valuenow={cueScan ? progressDone : undefined}
           >
-            <div
-              className={["progress-bar", cueScan ? "" : "is-indeterminate"].filter(Boolean).join(" ")}
-              style={cueScan ? { width: `${progressPct}%` } : undefined}
-            />
+            <div className="progress-track">
+              <div
+                className={["progress-bar", cueScan ? "" : "is-indeterminate"].filter(Boolean).join(" ")}
+                style={cueScan ? { width: `${progressPct}%` } : undefined}
+              />
+            </div>
             <p>
               {cueScan
                 ? t("library.stick.cuesScan", { done: cueScan.done, total: cueScan.total })
@@ -994,10 +991,10 @@ export function CueApp() {
               <li key={job.id} className="job-strip">
                 <strong>{job.target ?? job.label}</strong>
                 <span>
-                  {job.label}
                   {job.status === "queued"
-                    ? ` · ${t("library.stick.magicQueueWaiting", { position: job.position })}`
-                    : ""}
+                    ? `${t("library.stick.jobQueued")} · ${t("library.stick.magicQueueWaiting", { position: job.position })}`
+                    : t("library.stick.jobRunning")}
+                  {` · ${job.label}`}
                 </span>
               </li>
             ))}
@@ -1157,11 +1154,9 @@ export function CueApp() {
                 <p>{t("library.stick.kindPlaylist")}</p>
                 <strong>{sets.length}</strong>
               </article>
-              <article className="stat-card">
+              <article className="stat-card stat-card-cues">
                 <p>{t("library.stick.magic")}</p>
-                <strong>
-                  {overall.total ? `${overall.known}/${overall.total}` : "—"}
-                </strong>
+                <strong>{overall.total ? `${overall.known}/${overall.total}` : "—"}</strong>
                 {overall.total ? (
                   <div className="coverage-bar" aria-hidden="true">
                     <span style={{ width: `${Math.max(coveragePct, overall.known ? 2 : 0)}%` }} />
@@ -1281,7 +1276,8 @@ export function CueApp() {
               </div>
             ) : null}
             {visible.length === 0 ? <p className="empty-copy">{t("library.stick.filterNone")}</p> : null}
-            <ul className="playlist-list">
+            {visible.length ? (
+              <ul className="playlist-list">
               {visible.map((set) => {
                 const fileCount = set.tracks.filter((track) => track.filePath.trim()).length;
                 const coverage = stickCueCoverage(set.tracks);
@@ -1311,7 +1307,6 @@ export function CueApp() {
                           {t("library.stick.tracks", { count: set.tracks.length })}
                           {duration ? ` · ${formatDuration(duration)}` : ""}
                           {coverage.total ? ` · ${coverage.known}/${coverage.total}` : ""}
-                          {missingCount ? ` · ${t("library.stick.missingCount", { count: missingCount })}` : ""}
                         </p>
                       </div>
                       {coverage.total ? (
@@ -1362,6 +1357,7 @@ export function CueApp() {
                 );
               })}
             </ul>
+            ) : null}
           </>
         ) : reading ? (
           <p className="empty-copy">{t("library.stick.readingHint")}</p>

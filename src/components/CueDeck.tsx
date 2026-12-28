@@ -11,6 +11,7 @@ import {
 } from "react";
 import { barJump, cuesMatch, snapCueTime, type AnlzBeat, type AnlzCue, type AnlzPhrase } from "@/lib/anlz-cues";
 import { CUE_COLORS } from "@/lib/cue-types";
+import { AppDialog } from "@/components/AppDialog";
 import { CueTip } from "@/components/CueTip";
 import { formatClock } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/react";
@@ -331,6 +332,7 @@ export function CueDeck({
   const [follow, setFollow] = useState(true);
   const quantizeOn = useSyncExternalStore(subscribeQuantize, readQuantize, () => true);
   const [saving, setSaving] = useState(false);
+  const [confirmWrite, setConfirmWrite] = useState<"save" | "restore" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [canRestore, setCanRestore] = useState(false);
   const [historyLen, setHistoryLen] = useState(0);
@@ -1217,44 +1219,30 @@ export function CueDeck({
         ) : (
           <span className="cue-offset">{t("deck.pads")}</span>
         )}
-        <CueTip text={t("deck.tip.undo")}>
-          <button
-            type="button"
-            className="btn"
-            disabled={!canUndo}
-            aria-label={t("deck.undoAria")}
-            onClick={undo}
-          >
-            {t("deck.undo")}
-          </button>
-        </CueTip>
-        <CueTip text={t("deck.tip.redo")}>
-          <button
-            type="button"
-            className="btn"
-            disabled={!canRedo}
-            aria-label={t("deck.redoAria")}
-            onClick={redo}
-          >
-            {t("deck.redo")}
-          </button>
-        </CueTip>
-        <CueTip text={t("deck.saveTip")}>
-          <button type="button" className="btn primary" disabled={saving || !dirty} onClick={() => void save()}>
-            {t("deck.save")}
-          </button>
-        </CueTip>
-        <CueTip text={t("deck.tip.restore")}>
-          <button
-            type="button"
-            className="btn"
-            disabled={saving || !canRestore}
-            aria-label={t("deck.restoreAria")}
-            onClick={() => void restore()}
-          >
-            {t("deck.restore")}
-          </button>
-        </CueTip>
+        <div className="cue-history">
+          <CueTip text={t("deck.tip.undo")}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!canUndo}
+              aria-label={t("deck.undoAria")}
+              onClick={undo}
+            >
+              {t("deck.undo")}
+            </button>
+          </CueTip>
+          <CueTip text={t("deck.tip.redo")}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!canRedo}
+              aria-label={t("deck.redoAria")}
+              onClick={redo}
+            >
+              {t("deck.redo")}
+            </button>
+          </CueTip>
+        </div>
       </div>
 
       <div className="cue-tools cue-zoom-tools">
@@ -1316,14 +1304,41 @@ export function CueDeck({
         </CueTip>
       </div>
 
-      {loading && !src && !audioError ? <p className="deck-note">{t("deck.loading")}</p> : null}
-      {audioError ? <p className="deck-note">{t("deck.noAudio")}</p> : null}
-      {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
-      {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
-      {uiMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
-      {uiMode === "phase" && dirty ? <p className="deck-note">{t("deck.phaseClearsEH")}</p> : null}
-      {uiMode === "learn" && !overlay.length ? <p className="deck-note">{t("deck.learnEmpty")}</p> : null}
-      {note ? <p className="deck-note">{note}</p> : null}
+      <div className="cue-write">
+        <p className="deck-backup">{t("deck.backupHint")}</p>
+        <CueTip text={t("deck.saveTip")}>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={saving || !dirty}
+            onClick={() => setConfirmWrite("save")}
+          >
+            {saving && confirmWrite === "save" ? t("deck.saving") : t("deck.save")}
+          </button>
+        </CueTip>
+        <CueTip text={t("deck.tip.restore")}>
+          <button
+            type="button"
+            className="btn"
+            disabled={saving || !canRestore}
+            aria-label={t("deck.restoreAria")}
+            onClick={() => setConfirmWrite("restore")}
+          >
+            {saving && confirmWrite === "restore" ? t("deck.restoring") : t("deck.restore")}
+          </button>
+        </CueTip>
+      </div>
+
+      <div className="deck-status">
+        {loading && !src && !audioError ? <p className="deck-note">{t("deck.loading")}</p> : null}
+        {audioError ? <p className="deck-note">{t("deck.noAudio")}</p> : null}
+        {noGrid ? <p className="deck-note">{t("deck.noGrid")}</p> : null}
+        {noPhrases ? <p className="deck-note">{t("deck.noPhrases")}</p> : null}
+        {uiMode === "phase" ? <p className="deck-note">{t("deck.phaseHint")}</p> : null}
+        {uiMode === "phase" && dirty ? <p className="deck-note">{t("deck.phaseClearsEH")}</p> : null}
+        {uiMode === "learn" && !overlay.length ? <p className="deck-note">{t("deck.learnEmpty")}</p> : null}
+        {note ? <p className="deck-note">{note}</p> : null}
+      </div>
 
       <div className="pad-bank" aria-label={t("deck.pads")}>
         <div className="pad-row pad-row-ad">{PADS.slice(0, 4).split("").map((letter, slot) => renderPad(letter, slot, "ad"))}</div>
@@ -1345,6 +1360,41 @@ export function CueDeck({
             </li>
           ))}
         </ol>
+      ) : null}
+
+      {confirmWrite ? (
+        <AppDialog
+          title={confirmWrite === "save" ? t("deck.saveConfirmTitle") : t("deck.restoreConfirmTitle")}
+          onClose={() => {
+            if (!saving) setConfirmWrite(null);
+          }}
+          actions={
+            <>
+              <button type="button" className="btn" disabled={saving} onClick={() => setConfirmWrite(null)}>
+                {t("library.stick.cancel")}
+              </button>
+              <button
+                type="button"
+                className={confirmWrite === "save" ? "btn danger" : "btn primary"}
+                disabled={saving}
+                onClick={() => {
+                  const next = confirmWrite;
+                  void (next === "save" ? save() : restore()).finally(() => setConfirmWrite(null));
+                }}
+              >
+                {saving
+                  ? confirmWrite === "save"
+                    ? t("deck.saving")
+                    : t("deck.restoring")
+                  : confirmWrite === "save"
+                    ? t("deck.saveConfirm")
+                    : t("deck.restoreConfirm")}
+              </button>
+            </>
+          }
+        >
+          <p>{confirmWrite === "save" ? t("deck.saveConfirmBody") : t("deck.restoreConfirmBody")}</p>
+        </AppDialog>
       ) : null}
     </section>
   );

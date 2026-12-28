@@ -88,7 +88,7 @@ const de = {
   "library.stick.magicLoading":
     "Cues werden noch vom Stick gelesen. Phase, Mix und Out gehen danach.",
   "library.stick.magicLoadingProgress":
-    "Cues {done}/{total}. Phase, Mix und Out gehen danach.",
+    "Cues gelesen {done}/{total} ungelesen. Phase, Mix und Out gehen danach.",
   "library.stick.magicProgressAria": "Cues {done} von {total}",
   "library.stick.magicRead": "Vom Stick lesen",
   "library.stick.magicReadHint":
@@ -153,7 +153,9 @@ const de = {
   "library.stick.volumesFailed": "Die Stick-Liste ließ sich nicht laden. Erneut versuchen.",
   "library.stick.retry": "Erneut versuchen",
   "library.stick.cuesUnknown": "Cue-Stand noch unbekannt",
-  "library.stick.cuesScan": "Cues {done}/{total}",
+  "library.stick.cuesScan": "Cues gelesen {done}/{total} ungelesen",
+  "library.stick.jobRunning": "Läuft",
+  "library.stick.jobQueued": "Wartet",
   "library.stick.missingMixShort": "Mix",
   "library.stick.missingOutShort": "Out",
   "library.stick.missingPhaseShort": "Phase",
@@ -213,7 +215,7 @@ const de = {
   "library.stick.magicLibraryAria": "Cues für die gefilterten Playlists",
   "library.stick.magicLibraryMoreAria": "Weitere Aktionen für die gefilterten Playlists",
   "library.stick.magicLibraryHint":
-    "{playlists} Playlists · {tracks} Titel · {missing} ohne Cues. Läuft über die aktuelle Filterung, jeder Titel nur einmal.",
+    "{playlists} Playlists · {tracks} Titel · {missing} ohne Cues. Aktuelle Filterung, jeder Titel einmal.",
   "library.stick.magicLibraryBusy": "Cues für die gefilterten Playlists…",
   "library.stick.confirmLibraryTitle": "Cues in dieser Ansicht ersetzen?",
   "library.stick.confirmLibraryPhase":
@@ -280,7 +282,13 @@ const de = {
   "deck.play": "Abspielen",
   "deck.pause": "Pause",
   "deck.save": "Sichern",
+  "deck.saving": "Sichert…",
   "deck.saveTip": "Hot Cues A–H auf den Stick schreiben. Erst dann sieht sie der CDJ.",
+  "deck.saveConfirmTitle": "Cues auf den Stick schreiben?",
+  "deck.saveConfirmBody":
+    "Magic Cue legt zuerst ein Backup an und schreibt dann die Hot Cues dieses Titels. Der CDJ sieht sie erst danach.",
+  "deck.saveConfirm": "Schreiben",
+  "deck.backupHint": "Schreiben legt ein Backup an. Restore holt den letzten Stand zurück.",
   "deck.saved": "Cues auf den Stick geschrieben.",
   "deck.saveFailed": "Cues ließen sich nicht schreiben.",
   "deck.saveMissing": "Keine ANLZ-Datei für diesen Titel. Rekordbox-Export prüfen.",
@@ -302,7 +310,12 @@ const de = {
   "deck.tip.undo": "Letzte Pad-Änderung rückgängig. ⌘Z oder Strg+Z.",
   "deck.tip.redo": "Pad-Änderung wiederholen. ⌘⇧Z oder Strg+Umschalt+Z.",
   "deck.restore": "Zurück",
+  "deck.restoring": "Holt zurück…",
   "deck.restoreAria": "Letztes Schreiben auf dem Stick rückgängig",
+  "deck.restoreConfirmTitle": "Backup zurückholen?",
+  "deck.restoreConfirmBody":
+    "Die Hot Cues dieses Titels werden aus MagicCue-Backup wiederhergestellt. Der aktuelle Stand auf dem Stick wird ersetzt.",
+  "deck.restoreConfirm": "Zurückholen",
   "deck.tip.restore": "Holt die ANLZ-Datei aus MagicCue-Backup vom letzten Schreiben.",
   "deck.restored": "Cues vom Backup zurückgeholt.",
   "deck.restoreMissing": "Kein Backup für diesen Titel.",
@@ -507,7 +520,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.magicLoading":
     "Cues are still being read from the stick. Phase, Mix and Out come after that.",
   "library.stick.magicLoadingProgress":
-    "Cues {done}/{total}. Phase, Mix and Out come after that.",
+    "Cues read {done}/{total} unread. Phase, Mix and Out come after that.",
   "library.stick.magicProgressAria": "Cues {done} of {total}",
   "library.stick.magicRead": "Read from stick",
   "library.stick.magicReadHint":
@@ -571,7 +584,9 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.volumesFailed": "The stick list could not be loaded. Try again.",
   "library.stick.retry": "Try again",
   "library.stick.cuesUnknown": "Cue status still unknown",
-  "library.stick.cuesScan": "Cues {done}/{total}",
+  "library.stick.cuesScan": "Cues read {done}/{total} unread",
+  "library.stick.jobRunning": "Running",
+  "library.stick.jobQueued": "Waiting",
   "library.stick.missingMixShort": "Mix",
   "library.stick.missingOutShort": "Out",
   "library.stick.missingPhaseShort": "Phase",
@@ -631,7 +646,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.magicLibraryAria": "Cues for the filtered playlists",
   "library.stick.magicLibraryMoreAria": "More actions for the filtered playlists",
   "library.stick.magicLibraryHint":
-    "{playlists} playlists · {tracks} tracks · {missing} without cues. Runs on the current filter, each track once.",
+    "{playlists} playlists · {tracks} tracks · {missing} without cues. Current filter, each track once.",
   "library.stick.magicLibraryBusy": "Cues for the filtered playlists…",
   "library.stick.confirmLibraryTitle": "Replace cues in this view?",
   "library.stick.confirmLibraryPhase":
@@ -698,7 +713,13 @@ const en: Record<keyof typeof de, string> = {
   "deck.play": "Play",
   "deck.pause": "Pause",
   "deck.save": "Save",
+  "deck.saving": "Saving…",
   "deck.saveTip": "Write hot cues A–H to the stick. The CDJ sees them only after that.",
+  "deck.saveConfirmTitle": "Write cues to the stick?",
+  "deck.saveConfirmBody":
+    "Magic Cue writes a backup first, then the hot cues for this track. The CDJ sees them only after that.",
+  "deck.saveConfirm": "Write",
+  "deck.backupHint": "Save writes a backup. Restore brings back the last write.",
   "deck.saved": "Cues written to the stick.",
   "deck.saveFailed": "The cues could not be written.",
   "deck.saveMissing": "No ANLZ file for this track. Check the rekordbox export.",
@@ -719,7 +740,12 @@ const en: Record<keyof typeof de, string> = {
   "deck.tip.undo": "Undo the last pad change. ⌘Z or Ctrl+Z.",
   "deck.tip.redo": "Redo the pad change. ⌘⇧Z or Ctrl+Shift+Z.",
   "deck.restore": "Restore",
+  "deck.restoring": "Restoring…",
   "deck.restoreAria": "Undo the last write on the stick",
+  "deck.restoreConfirmTitle": "Restore the backup?",
+  "deck.restoreConfirmBody":
+    "Hot cues for this track are restored from MagicCue-Backup. The current stick state is replaced.",
+  "deck.restoreConfirm": "Restore",
   "deck.tip.restore": "Restores the ANLZ file from MagicCue-Backup of the last write.",
   "deck.restored": "Cues restored from the backup.",
   "deck.restoreMissing": "No backup for this track.",

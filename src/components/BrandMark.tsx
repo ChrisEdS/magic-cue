@@ -1,7 +1,7 @@
 "use client";
 
 export function BrandMark({
-  size = 28,
+  size = 32,
   title,
 }: {
   size?: number;

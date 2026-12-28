@@ -19,7 +19,7 @@ type TipState = {
 };
 
 const EDGE = 8;
-const GAP = 6;
+const GAP = 8;
 
 function hostOf(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;

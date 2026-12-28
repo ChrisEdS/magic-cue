@@ -29,7 +29,7 @@ export function PlaylistTracks({
   const lastCheckIndex = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const coverage = stickCueCoverage(set.tracks);
-  const rowHeight = 56;
+  const rowHeight = readTrackRowHeight();
   const windowSize = 80;
   const checked = useMemo(() => new Set(checkedIds), [checkedIds]);
   const visible = useMemo(() => {
@@ -73,7 +73,7 @@ export function PlaylistTracks({
         <button type="button" className="btn back" onClick={onBack}>
           {t("library.stick.back")}
         </button>
-        <div>
+        <div className="track-view-title">
           <h2>{set.name}</h2>
           <p>
             {set.kind === "history" ? t("library.stick.kindHistory") : t("library.stick.kindPlaylist")}
@@ -110,11 +110,14 @@ export function PlaylistTracks({
         </div>
         {batch}
       </header>
-      {visible.length === 0 ? <p className="empty-copy">{t("library.stick.trackFilterNone")}</p> : null}
-      <ul
-        className="track-list"
-        onScroll={(event: UIEvent<HTMLUListElement>) => setScrollTop(event.currentTarget.scrollTop)}
-      >
+      {visible.length === 0 && set.tracks.length > 0 ? (
+        <p className="empty-copy">{t("library.stick.trackFilterNone")}</p>
+      ) : null}
+      {visible.length ? (
+        <ul
+          className="track-list"
+          onScroll={(event: UIEvent<HTMLUListElement>) => setScrollTop(event.currentTarget.scrollTop)}
+        >
         {(() => {
           const virtual = visible.length > windowSize;
           const start = virtual ? Math.max(0, Math.floor(scrollTop / rowHeight) - 8) : 0;
@@ -163,6 +166,13 @@ export function PlaylistTracks({
                         <span className="track-side">
                           <span
                             className={["track-cue", cued ? "is-on" : ""].join(" ")}
+                            data-tooltip={
+                              unknown
+                                ? t("library.stick.cuesUnknown")
+                                : cued
+                                  ? t("library.stick.hasCues")
+                                  : t("library.stick.noCues")
+                            }
                             aria-label={
                               unknown
                                 ? t("library.stick.cuesUnknown")
@@ -185,6 +195,13 @@ export function PlaylistTracks({
           );
         })()}
       </ul>
+      ) : null}
     </section>
   );
+}
+
+function readTrackRowHeight() {
+  if (typeof document === "undefined") return 56;
+  const next = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row-track"));
+  return Number.isFinite(next) && next > 0 ? next : 56;
 }
