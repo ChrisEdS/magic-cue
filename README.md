@@ -2,15 +2,15 @@
 
 Lokale App für rekordbox-USB-Sticks: sie liest Phrasen und Beatgrids aus den ANLZ-Dateien und schreibt Hot Cues A–H zurück auf den Stick.
 
-[![Version](https://img.shields.io/badge/version-0.2.12-blue)](https://github.com/ChrisEdS/magic-cue)
+[![Version](https://img.shields.io/badge/version-0.2.13-blue)](https://github.com/ChrisEdS/magic-cue)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 [![Build](https://img.shields.io/badge/build-TODO-lightgrey)](#)
 
-Aktuelle Version im Repo: `0.2.12`. Das neueste GitHub-Release ist `0.2.12`. Eine `LICENSE`-Datei liegt nicht im Repo; `package.json` nennt MIT. CI-Badges: `[TODO]`.
+Aktuelle Version im Repo: `0.2.13`. Das neueste GitHub-Release ist `0.2.13`. Eine `LICENSE`-Datei liegt nicht im Repo; `package.json` nennt MIT. CI-Badges: `[TODO]`.
 
 ## Features
 
-- **Stick lesen:** Playlists, History, Waveform, Phrasen und Beatgrid aus `PIONEER/rekordbox/export.pdb` und den ANLZ-Dateien.
+- **Stick lesen:** Playlists, History, Waveform, Phrasen und Beatgrid aus `PIONEER/rekordbox/export.pdb` und den ANLZ-Dateien. Die Waveform kommt zuerst aus den PWV-Daten auf dem Stick.
 - **Hot Cues setzen:** Hand, Phase (A–D), Mix, Out und eine gelernte Karte; ohne Phrasen in der Analyse schreibt Magic Cue nichts.
 - **Beatgrid ändern:** GRID öffnet Schieben, Beat 1, Snap, Tempo halbieren/verdoppeln und Zurücksetzen. Die Änderung bleibt in der Sitzung, bis **Sichern**. Analyse aus der Audiodatei ist nicht enthalten.
 - **Sicher schreiben:** **Sichern** bzw. **Sitzung schreiben** legt zuerst `MagicCue-Backup/` an; der CDJ sieht die Cues erst danach.
