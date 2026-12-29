@@ -902,6 +902,59 @@ test("a write refuses cues that changed on the stick since the last read", async
   assert.equal((await readStickHotCues(root, 0x1506b))?.[0]?.timeMs, 1000);
 });
 
+function emptyNamedHotCueFile(): Uint8Array {
+  const pcob = new Uint8Array(24);
+  const pcobView = new DataView(pcob.buffer);
+  pcob.set(ascii("PCOB"), 0);
+  pcobView.setUint32(4, 0x18, false);
+  pcobView.setUint32(8, 24, false);
+  pcobView.setUint32(12, 1, false);
+  pcobView.setUint32(20, 0xffffffff, false);
+  const pco2 = new Uint8Array(20);
+  const pco2View = new DataView(pco2.buffer);
+  pco2.set(ascii("PCO2"), 0);
+  pco2View.setUint32(4, 0x14, false);
+  pco2View.setUint32(8, 20, false);
+  pco2View.setUint32(12, 1, false);
+  return fileWith([pcob, pco2]);
+}
+
+test("a write compares the same EXT-first cues the deck reads", async () => {
+  resetStickWriteGuardForTests();
+  resetStickWriteLockForTests();
+  const datWritten = writeAnlzHotCues(emptyHotCueFile(), [{ slot: 0, timeMs: 1000, name: "A" }]);
+  assert.equal(datWritten.wrote, true);
+  const extWritten = writeAnlzHotCues(emptyNamedHotCueFile(), [
+    { slot: 0, timeMs: 1000, name: "1.1Bars" },
+    { slot: 1, timeMs: 4000, name: "Out" },
+  ]);
+  assert.equal(extWritten.wrote, true);
+  const dat = new MemoryFile("ANLZ0000.DAT", datWritten.bytes);
+  const ext = new MemoryFile("ANLZ0000.EXT", extWritten.bytes);
+  const root = stickWith(dat);
+  const track = root.dirs.get("PIONEER")?.dirs.get("USBANLZ")?.dirs.get("P045")?.dirs.get("0001506B");
+  assert.ok(track);
+  track.files.set(ext.name, ext);
+  const live = await readStickHotCues(root, 0x1506b);
+  assert.deepEqual(live, [
+    { slot: 0, timeMs: 1000, name: "1.1Bars" },
+    { slot: 1, timeMs: 4000, name: "Out" },
+  ]);
+  const status = await saveStickHotCues(
+    root,
+    0x1506b,
+    [
+      { slot: 0, timeMs: 1000, name: "1.1Bars" },
+      { slot: 1, timeMs: 4000, name: "Out" },
+      { slot: 2, timeMs: 8000, name: "Break" },
+    ],
+    "",
+    { expectedLiveCues: live ?? [] },
+  );
+  assert.equal(status, "written");
+  assert.equal((await readStickHotCues(root, 0x1506b))?.length, 3);
+});
+
 test("rekordbox running blocks a cue write", async () => {
   resetStickWriteGuardForTests();
   resetStickWriteLockForTests();

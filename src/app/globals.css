@@ -1283,6 +1283,7 @@ button {
 
 .dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
@@ -1868,6 +1869,13 @@ button {
   line-height: var(--font-row-lh);
 }
 
+.cue-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .track-unsaved {
   color: var(--accent);
   font-size: var(--font-caption);
@@ -2068,8 +2076,8 @@ button {
   display: grid;
   justify-items: stretch;
   gap: var(--space-2);
-  width: max-content;
-  max-width: min(var(--toast-max), calc(100vw - var(--space-6)));
+  width: min(28rem, calc(100vw - var(--space-6)));
+  max-width: calc(100vw - var(--space-6));
 }
 
 .toast {
@@ -2077,15 +2085,68 @@ button {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
-  align-items: center;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.toast-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.toast p,
+.toast-copy p {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast .btn,
+.toast .icon-btn {
+  flex: 0 0 auto;
 }
 
 .toast.error {
   border-color: var(--accent);
+  max-height: min(40vh, 18rem);
+  overflow: auto;
 }
 
-.toast.error p {
+.toast.error p,
+.toast.error .toast-list {
   color: var(--accent);
+}
+
+.toast-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  max-height: 8rem;
+  overflow: auto;
+}
+
+.toast-list li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toast-list strong {
+  font-size: var(--font-row);
+  line-height: var(--font-row-lh);
+  overflow-wrap: anywhere;
+}
+
+.toast-list span {
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  overflow-wrap: anywhere;
 }
 
 .toast.undo {

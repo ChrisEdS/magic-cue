@@ -49,6 +49,7 @@ import {
   saveAllCueDrafts,
   subscribeCueSaves,
   type BulkSaveProgress,
+  type CueSaveResult,
 } from "@/lib/cue-save-queue";
 import { stickWriteBlock, withStickMutation } from "@/lib/stick-write-guard";
 import {
@@ -87,7 +88,7 @@ import { useLiveWorkQueue, visibleMagicJobs } from "@/lib/work-queue-react";
 
 type KindFilter = "all" | "playlist" | "history";
 type CoverageFilter = "all" | "missing" | "complete";
-type ConfirmKind = "all" | "eject" | "repair" | "bulk";
+type ConfirmKind = "all" | "eject" | "eject-unsaved" | "discard" | "repair" | "bulk";
 type MagicConfirmScope = "playlist" | "library" | "selected";
 type MagicConfirm = {
   pass: PlaylistMagicPass;
@@ -121,6 +122,9 @@ export function CueApp() {
   const [sets, setSets] = useState<RekordboxStickSet[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorRetry, setErrorRetry] = useState(false);
+  const [failedWrites, setFailedWrites] = useState<CueSaveResult[]>([]);
+  const [deckEpoch, setDeckEpoch] = useState(0);
   const [reading, setReading] = useState(false);
   const [cuesReady, setCuesReady] = useState(true);
   const [cueScan, setCueScan] = useState<CueScan | null>(null);
@@ -160,6 +164,8 @@ export function CueApp() {
         const payload = (await response.json()) as { volumes?: PioneerVolumeInfo[] };
         if (Array.isArray(payload.volumes)) setVolumes(payload.volumes);
       } else {
+        setFailedWrites([]);
+        setErrorRetry(true);
         setError(t("library.stick.volumesFailed"));
       }
     } catch {
@@ -173,6 +179,8 @@ export function CueApp() {
     async (handle: PersistableDir) => {
       setReading(true);
       setError(null);
+      setErrorRetry(false);
+      setFailedWrites([]);
       setStatus(t("library.stick.reading"));
       setOpenSetId(null);
       setOpenTrackId(null);
@@ -215,8 +223,12 @@ export function CueApp() {
       } catch (caught) {
         if (desktopVolumeName(handle) && isAbsentStickMiss(caught)) {
           clearSavedVolumeName();
+          setFailedWrites([]);
+          setErrorRetry(true);
           setError(`${t("library.stick.notMounted.text")} ${t("library.stick.notMounted.hint")}`);
         } else {
+          setFailedWrites([]);
+          setErrorRetry(true);
           setError(errorText(caught, t, "exports.stick.notFound"));
         }
       } finally {
@@ -259,17 +271,35 @@ export function CueApp() {
     return () => window.clearTimeout(id);
   }, [status]);
 
-  async function chooseFolder() {
+  function clearError() {
     setError(null);
+    setErrorRetry(false);
+    setFailedWrites([]);
+  }
+
+  function discardCueSession() {
+    clearAllCueDrafts();
+    setDeckEpoch((current) => current + 1);
+    clearError();
+    setConfirmKind(null);
+    setStatus(t("deck.discardDone"));
+  }
+
+  async function chooseFolder() {
+    clearError();
     try {
       const handle = await pickAndRememberStick("readwrite");
       if (!handle) return;
       await loadStick(handle);
     } catch (caught) {
       if (isPickerBlocked(caught)) {
+        setFailedWrites([]);
+        setErrorRetry(false);
         setError(t("library.stick.blocked.text"));
         return;
       }
+      setFailedWrites([]);
+      setErrorRetry(true);
       setError(errorText(caught, t, "exports.stick.notFound"));
     }
   }
@@ -299,11 +329,11 @@ export function CueApp() {
   async function ejectConnectedStick() {
     if (!volumeName) return;
     if (cueDraftCount()) {
-      setError(t("deck.unsavedBlockEject"));
+      setConfirmKind("eject-unsaved");
       return;
     }
     setStickBusy(true);
-    setError(null);
+    clearError();
     setStatus(t("library.stick.ejecting"));
     try {
       await prepareStickEject();
@@ -313,6 +343,8 @@ export function CueApp() {
       setStatus(t("library.stick.ejected", { name: volumeName }));
       await refreshVolumes();
     } catch (caught) {
+      setFailedWrites([]);
+      setErrorRetry(false);
       setError(errorText(caught, t, "library.stick.ejectFailed"));
       setStatus(null);
     } finally {
@@ -323,7 +355,7 @@ export function CueApp() {
   async function repairConnectedStick() {
     if (!volumeName) return;
     setStickBusy(true);
-    setError(null);
+    clearError();
     setStatus(t("library.stick.repairing"));
     try {
       await requestStickRepair(volumeName);
@@ -331,6 +363,8 @@ export function CueApp() {
       const handle = stickRef.current;
       if (handle) await loadStick(handle);
     } catch (caught) {
+      setFailedWrites([]);
+      setErrorRetry(false);
       setError(errorText(caught, t, "library.stick.repairFailed"));
       setStatus(null);
     } finally {
@@ -367,7 +401,7 @@ export function CueApp() {
     const root = await playlistRoot(true);
     if (!root) return;
     setBulkProgress({ done: 0, total });
-    setError(null);
+    clearError();
     try {
       const outcome = await saveAllCueDrafts(root, (progress) => setBulkProgress(progress));
       const presence = new Map<string, boolean>();
@@ -379,10 +413,9 @@ export function CueApp() {
         setLastWrites(outcome.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
       }
       if (outcome.failed.length) {
-        const names = outcome.failed
-          .map((item) => `${item.title} (${t(cueWriteMessageKey(item.status))})`)
-          .join(", ");
-        setError(t("deck.bulkSaveFailed", { failed: String(outcome.failed.length), names }));
+        setErrorRetry(false);
+        setFailedWrites(outcome.failed);
+        setError(t("deck.bulkSaveFailed", { failed: String(outcome.failed.length) }));
       }
       if (outcome.written.length) {
         setStatus(t("deck.bulkSaveDone", { written: String(outcome.written.length) }));
@@ -390,6 +423,8 @@ export function CueApp() {
         setStatus(t("deck.saveFailed"));
       }
     } catch (caught) {
+      setFailedWrites([]);
+      setErrorRetry(false);
       setError(errorText(caught, t, "deck.saveFailed"));
     } finally {
       setBulkProgress(null);
@@ -970,7 +1005,7 @@ export function CueApp() {
                     disabled={stickBusy || reading}
                     onClick={() => {
                       if (cueDraftCount()) {
-                        setError(t("deck.unsavedBlockEject"));
+                        setConfirmKind("eject-unsaved");
                         return;
                       }
                       setConfirmKind("eject");
@@ -1126,16 +1161,28 @@ export function CueApp() {
                 ? t("deck.bulkSaving", { done: bulkProgress.done, total: bulkProgress.total })
                 : t("deck.unsavedCount", { count: draftView.count })}
             </p>
-            <CueTip text={t("deck.bulkSaveTip")}>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={Boolean(bulkProgress) || draftView.count === 0}
-                onClick={() => setConfirmKind("bulk")}
-              >
-                {t("deck.bulkSave")}
-              </button>
-            </CueTip>
+            <div className="cue-session-actions">
+              <CueTip text={t("deck.discardSessionTip")}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={Boolean(bulkProgress) || draftView.count === 0}
+                  onClick={() => setConfirmKind("discard")}
+                >
+                  {t("deck.discardSession")}
+                </button>
+              </CueTip>
+              <CueTip text={t("deck.bulkSaveTip")}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={Boolean(bulkProgress) || draftView.count === 0}
+                  onClick={() => setConfirmKind("bulk")}
+                >
+                  {t("deck.bulkSave")}
+                </button>
+              </CueTip>
+            </div>
           </div>
         ) : null}
 
@@ -1265,7 +1312,7 @@ export function CueApp() {
             />
             {openTrack ? (
               <CueDeck
-                key={openTrack.id}
+                key={`${openTrack.id}:${deckEpoch}`}
                 track={openTrack}
                 root={stick}
                 onPrev={() => stepTrack(-1)}
@@ -1515,27 +1562,43 @@ export function CueApp() {
         <div className="toast-stack">
           {error ? (
             <div className="toast error" role="alert">
-              <p>{error}</p>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  setError(null);
-                  void refreshVolumes();
-                  const handle = stickRef.current;
-                  if (handle) void loadStick(handle);
-                }}
-              >
-                {t("library.stick.retry")}
-              </button>
-              <button type="button" className="icon-btn" aria-label={t("app.dismiss")} onClick={() => setError(null)}>
+              <div className="toast-copy">
+                <p>{error}</p>
+                {failedWrites.length ? (
+                  <ul className="toast-list">
+                    {failedWrites.map((item) => (
+                      <li key={item.filePath}>
+                        <strong>{item.title}</strong>
+                        <span>{t(cueWriteMessageKey(item.status))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              {errorRetry ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    clearError();
+                    void refreshVolumes();
+                    const handle = stickRef.current;
+                    if (handle) void loadStick(handle);
+                  }}
+                >
+                  {t("library.stick.retry")}
+                </button>
+              ) : null}
+              <button type="button" className="icon-btn" aria-label={t("app.dismiss")} onClick={() => clearError()}>
                 ×
               </button>
             </div>
           ) : null}
           {status ? (
             <div className="toast" role="status">
-              <p>{status}</p>
+              <div className="toast-copy">
+                <p>{status}</p>
+              </div>
               <button type="button" className="icon-btn" aria-label={t("app.dismiss")} onClick={() => setStatus(null)}>
                 ×
               </button>
@@ -1618,6 +1681,58 @@ export function CueApp() {
           }
         >
           <p>{t("deck.bulkSaveConfirmBody", { count: draftView.count })}</p>
+        </AppDialog>
+      ) : null}
+
+      {confirmKind === "discard" ? (
+        <AppDialog
+          title={t("deck.discardConfirmTitle")}
+          onClose={() => setConfirmKind(null)}
+          actions={
+            <>
+              <button type="button" className="btn" onClick={() => setConfirmKind(null)}>
+                {t("library.stick.cancel")}
+              </button>
+              <button type="button" className="btn danger" onClick={() => discardCueSession()}>
+                {t("deck.discardConfirm")}
+              </button>
+            </>
+          }
+        >
+          <p>{t("deck.discardConfirmBody", { count: draftView.count })}</p>
+        </AppDialog>
+      ) : null}
+
+      {confirmKind === "eject-unsaved" && volumeName ? (
+        <AppDialog
+          title={t("deck.unsavedEjectTitle")}
+          onClose={() => setConfirmKind(null)}
+          actions={
+            <>
+              <button type="button" className="btn" onClick={() => setConfirmKind(null)}>
+                {t("library.stick.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                onClick={() => {
+                  discardCueSession();
+                  void ejectConnectedStick();
+                }}
+              >
+                {t("deck.discardAndEject")}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => setConfirmKind("bulk")}
+              >
+                {t("deck.bulkSave")}
+              </button>
+            </>
+          }
+        >
+          <p>{t("deck.unsavedEjectBody", { count: draftView.count, name: volumeName })}</p>
         </AppDialog>
       ) : null}
 

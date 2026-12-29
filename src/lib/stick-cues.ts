@@ -1114,6 +1114,16 @@ function liveGridOf(datBytes: Uint8Array | null, extBytes: Uint8Array | null): A
   return null;
 }
 
+/** Same source as `cuesIn`: named EXT cues win, otherwise DAT. */
+function liveCuesOf(datBytes: Uint8Array | null, extBytes: Uint8Array | null): AnlzCue[] {
+  if (extBytes) {
+    const named = readAnlzHotCues(extBytes);
+    if (named.length) return named;
+  }
+  if (datBytes) return readAnlzHotCues(datBytes);
+  return [];
+}
+
 async function saveStickHotCuesUnlocked(
   root: DirLike,
   trackId: number,
@@ -1139,11 +1149,7 @@ async function saveStickHotCuesUnlocked(
     options.phrases ??
     (extBytes && beats?.length ? readAnlzPhrases(extBytes, beats) : null);
 
-  const liveCues = datBytes
-    ? readAnlzHotCues(datBytes)
-    : extBytes
-      ? readAnlzHotCues(extBytes)
-      : [];
+  const liveCues = liveCuesOf(datBytes, extBytes);
   if (options.expectedLiveCues && !cuesMatch(liveCues, options.expectedLiveCues)) return "stale";
   if (options.expectedLiveBeats && !gridsEqual(liveBeats, options.expectedLiveBeats)) return "stale";
 
