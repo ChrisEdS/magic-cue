@@ -268,6 +268,8 @@ export type CueReadProgress = (
   presence?: ReadonlyMap<string, boolean>,
 ) => void;
 
+export type MagicTrackProgress = (done: number, total: number) => void;
+
 const CUE_READ_CONCURRENCY = 6;
 const CUE_YIELD_EVERY = 8;
 
@@ -405,59 +407,67 @@ export function tracksForPlaylistMagicWrite(
 export async function scanPlaylistMagic(
   tracks: readonly PlaylistMagicTrackInput[],
   io: PlaylistMagicIo,
+  onProgress?: MagicTrackProgress,
 ): Promise<PlaylistMagicScan> {
   const ready: PlaylistMagicReady[] = [];
   const skipped: PlaylistMagicScan["skipped"] = [];
-  for (const track of tracks) {
+  onProgress?.(0, tracks.length);
+  for (let index = 0; index < tracks.length; index += 1) {
+    const track = tracks[index];
+    if (!track) break;
     if (io.isCancelled?.()) break;
-    if (!track.filePath.trim()) {
-      skipped.push({ filePath: track.filePath, reason: "no-path" });
-      continue;
-    }
-    let beats: readonly AnlzBeat[] | null;
     try {
-      beats = await io.readBeats(track.pdbId, track.filePath);
-    } catch (error) {
-      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+      if (!track.filePath.trim()) {
+        skipped.push({ filePath: track.filePath, reason: "no-path" });
+        continue;
+      }
+      let beats: readonly AnlzBeat[] | null;
+      try {
+        beats = await io.readBeats(track.pdbId, track.filePath);
+      } catch (error) {
+        skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+        await io.yieldEach?.();
+        continue;
+      }
+      if (!beats?.length) {
+        skipped.push({ filePath: track.filePath, reason: "no-grid" });
+        await io.yieldEach?.();
+        continue;
+      }
+      let phrases: readonly AnlzPhrase[] | null;
+      try {
+        phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
+      } catch (error) {
+        skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+        await io.yieldEach?.();
+        continue;
+      }
+      if (!phrases?.length) {
+        const twoEx = io.hasTwoEx ? await io.hasTwoEx(track.pdbId, track.filePath) : false;
+        skipped.push({ filePath: track.filePath, reason: twoEx ? "unsupported-anlz" : "no-phrases" });
+        await io.yieldEach?.();
+        continue;
+      }
+      let cues: readonly AnlzCue[] | null;
+      try {
+        cues = await io.readCues(track.pdbId, track.filePath);
+      } catch (error) {
+        skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
+        await io.yieldEach?.();
+        continue;
+      }
+      ready.push({
+        pdbId: track.pdbId,
+        filePath: track.filePath,
+        beats,
+        phrases,
+        hasCues: Boolean(cues?.length),
+        cues: cues ?? [],
+      });
       await io.yieldEach?.();
-      continue;
+    } finally {
+      onProgress?.(index + 1, tracks.length);
     }
-    if (!beats?.length) {
-      skipped.push({ filePath: track.filePath, reason: "no-grid" });
-      await io.yieldEach?.();
-      continue;
-    }
-    let phrases: readonly AnlzPhrase[] | null;
-    try {
-      phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
-    } catch (error) {
-      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
-      await io.yieldEach?.();
-      continue;
-    }
-    if (!phrases?.length) {
-      const twoEx = io.hasTwoEx ? await io.hasTwoEx(track.pdbId, track.filePath) : false;
-      skipped.push({ filePath: track.filePath, reason: twoEx ? "unsupported-anlz" : "no-phrases" });
-      await io.yieldEach?.();
-      continue;
-    }
-    let cues: readonly AnlzCue[] | null;
-    try {
-      cues = await io.readCues(track.pdbId, track.filePath);
-    } catch (error) {
-      skipped.push({ filePath: track.filePath, reason: skipReasonFromRead(error) });
-      await io.yieldEach?.();
-      continue;
-    }
-    ready.push({
-      pdbId: track.pdbId,
-      filePath: track.filePath,
-      beats,
-      phrases,
-      hasCues: Boolean(cues?.length),
-      cues: cues ?? [],
-    });
-    await io.yieldEach?.();
   }
   return {
     ready,
@@ -471,31 +481,39 @@ export async function writePlaylistMagic(
   pass: PlaylistMagicPass,
   nameOf: (key: MessageKey) => string,
   io: PlaylistMagicIo,
+  onProgress?: MagicTrackProgress,
 ): Promise<PlaylistMagicWriteResult> {
   const written: PlaylistMagicWrite[] = [];
   let failed = 0;
-  for (const track of tracks) {
+  onProgress?.(0, tracks.length);
+  for (let index = 0; index < tracks.length; index += 1) {
+    const track = tracks[index];
+    if (!track) break;
     if (io.isCancelled?.()) break;
-    const cues = playlistMagicCuesForTrack(track, pass, nameOf);
-    if (!cues.length) {
-      failed += 1;
-      await io.yieldEach?.();
-      continue;
-    }
-    const status = await io.writeCues(track.pdbId, cues, track.filePath, track.cues);
-    if (status === "written") {
-      try {
-        const back = await io.readCues(track.pdbId, track.filePath);
-        if (!back?.length) {
-          failed += 1;
-        } else {
-          written.push({ filePath: track.filePath, pdbId: track.pdbId, cues });
-        }
-      } catch {
+    try {
+      const cues = playlistMagicCuesForTrack(track, pass, nameOf);
+      if (!cues.length) {
         failed += 1;
+        await io.yieldEach?.();
+        continue;
       }
-    } else failed += 1;
-    await io.yieldEach?.();
+      const status = await io.writeCues(track.pdbId, cues, track.filePath, track.cues);
+      if (status === "written") {
+        try {
+          const back = await io.readCues(track.pdbId, track.filePath);
+          if (!back?.length) {
+            failed += 1;
+          } else {
+            written.push({ filePath: track.filePath, pdbId: track.pdbId, cues });
+          }
+        } catch {
+          failed += 1;
+        }
+      } else failed += 1;
+      await io.yieldEach?.();
+    } finally {
+      onProgress?.(index + 1, tracks.length);
+    }
   }
   return { written, failed };
 }
@@ -513,29 +531,38 @@ export type PlaylistMagicLearnResult = {
 export async function learnPlaylistMagic(
   tracks: readonly PlaylistMagicTrackInput[],
   io: PlaylistMagicIo,
+  onProgress?: MagicTrackProgress,
 ): Promise<PlaylistMagicLearnResult> {
   const samples: MagicSample[] = [];
-  for (const track of tracks) {
+  onProgress?.(0, tracks.length);
+  for (let index = 0; index < tracks.length; index += 1) {
+    const track = tracks[index];
+    if (!track) break;
     if (io.isCancelled?.()) break;
-    if (!track.filePath.trim()) continue;
-    const beats = await io.readBeats(track.pdbId, track.filePath);
-    if (!beats?.length) {
+    try {
+      if (!track.filePath.trim()) continue;
+      const beats = await io.readBeats(track.pdbId, track.filePath);
+      if (!beats?.length) {
+        await io.yieldEach?.();
+        continue;
+      }
+      const phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
+      if (!phrases?.length) {
+        await io.yieldEach?.();
+        continue;
+      }
+      const cues = await io.readCues(track.pdbId, track.filePath);
+      if (!cues?.length) {
+        await io.yieldEach?.();
+        continue;
+      }
+      samples.push({ cues, phrases, beats });
       await io.yieldEach?.();
-      continue;
+    } finally {
+      onProgress?.(index + 1, tracks.length);
     }
-    const phrases = await io.readPhrases(track.pdbId, beats, track.filePath);
-    if (!phrases?.length) {
-      await io.yieldEach?.();
-      continue;
-    }
-    const cues = await io.readCues(track.pdbId, track.filePath);
-    if (!cues?.length) {
-      await io.yieldEach?.();
-      continue;
-    }
-    samples.push({ cues, phrases, beats });
-    await io.yieldEach?.();
   }
+  if (io.isCancelled?.()) return { samples: samples.length, pads: 0, saved: false };
   if (!samples.length) return { samples: 0, pads: 0, saved: false };
   const rules = learnMagicRules(samples);
   if (!rules.length) return { samples: samples.length, pads: 0, saved: false };

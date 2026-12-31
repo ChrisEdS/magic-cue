@@ -8,6 +8,7 @@ import { CueTip } from "@/components/CueTip";
 import { FilterField } from "@/components/FilterField";
 import { MagicCuePlaylistMenu } from "@/components/MagicCuePlaylistMenu";
 import { PlaylistTracks } from "@/components/PlaylistTracks";
+import { WorkQueueList } from "@/components/WorkQueueList";
 import { formatDuration } from "@/lib/format";
 import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
@@ -81,10 +82,12 @@ import { formatMacBytes, type PioneerVolumeInfo } from "@/lib/stick-volumes";
 import {
   enqueueWork,
   isRunningWorkCancelled,
+  isWorkCancelled,
   magicJobForPlaylist,
+  reportWorkProgress,
   yieldToUi,
 } from "@/lib/work-queue";
-import { useLiveWorkQueue, visibleMagicJobs } from "@/lib/work-queue-react";
+import { useLiveWorkQueue } from "@/lib/work-queue-react";
 
 type KindFilter = "all" | "playlist" | "history";
 type CoverageFilter = "all" | "missing" | "complete";
@@ -116,7 +119,7 @@ function firstPlayable(set: RekordboxStickSet): StickTrack | null {
 export function CueApp() {
   const { t, lang, setLang, locale } = useI18n();
   const workQueue = useLiveWorkQueue();
-  const magicJobView = visibleMagicJobs(workQueue.magicPlaylistJobs);
+  const waitingJobCount = workQueue.jobs.filter((job) => job.status === "queued").length;
   const [stick, setStick] = useState<PersistableDir | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [sets, setSets] = useState<RekordboxStickSet[]>([]);
@@ -447,8 +450,10 @@ export function CueApp() {
       async () => {
         const presence = await readPlaylistCueCoverage(inputs, io, (done, total) => {
           setCueScan({ done, total, setId: set.id });
+          reportWorkProgress(done, total);
         });
         setSets((current) => applyCuePresenceToStickSets(current, presence, set.id));
+        if (isRunningWorkCancelled()) return;
         const coverage = {
           known: [...presence.values()].filter(Boolean).length,
           total: presence.size,
@@ -466,7 +471,12 @@ export function CueApp() {
         label: t("library.stick.magicRead"),
         target: set.name,
       },
-    ).finally(() => setCueScan(null));
+    )
+      .catch((error: unknown) => {
+        if (!isWorkCancelled(error)) throw error;
+        setStatus(t("library.stick.jobCancelled"));
+      })
+      .finally(() => setCueScan(null));
   }
 
   function magicStatus(
@@ -588,15 +598,17 @@ export function CueApp() {
     await enqueueWork(
       async () => {
         await withStickMutation(root, async () => {
-          const scan = await scanPlaylistMagic(inputs, io);
+          const scan = await scanPlaylistMagic(inputs, io, reportWorkProgress);
           const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
           if (!ready.length) {
-            setStatus(
-              mode === "missing" ? t("library.stick.magicNoneMissing") : t("library.stick.magicNone"),
-            );
+            if (!isRunningWorkCancelled()) {
+              setStatus(
+                mode === "missing" ? t("library.stick.magicNoneMissing") : t("library.stick.magicNone"),
+              );
+            }
             return;
           }
-          const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+          const result = await writePlaylistMagic(ready, pass, (key) => t(key), io, reportWorkProgress);
           setLastWrites(result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
           const presence = new Map<string, boolean>();
           for (const item of result.written) {
@@ -610,6 +622,7 @@ export function CueApp() {
           if (presence.size) {
             setSets((current) => applyCuePresenceToStickSets(current, presence));
           }
+          if (isRunningWorkCancelled()) return;
           magicStatus(result, pass, mode === "missing" ? scan.existingCount : 0, scan.skipped);
         });
       },
@@ -621,7 +634,10 @@ export function CueApp() {
         label: magicWriteLabel(pass, mode, selected),
         target: set.name,
       },
-    );
+    ).catch((error: unknown) => {
+      if (!isWorkCancelled(error)) throw error;
+      setStatus(t("library.stick.jobCancelled"));
+    });
   }
 
   async function writeLibraryMagicMode(pass: PlaylistMagicPass, mode: "missing" | "all") {
@@ -648,41 +664,48 @@ export function CueApp() {
     let skipped = 0;
     const writes: LastStickWrite[] = [];
     for (const group of groups) {
-      await enqueueWork(
-        async () => {
-          await withStickMutation(root, async () => {
-            const scan = await scanPlaylistMagic(group.tracks, io);
-            const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
-            if (!ready.length) {
-              skipped += mode === "missing" ? scan.existingCount : 0;
-              return;
-            }
-            const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
-            written += result.written.length;
-            failed += result.failed;
-            writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
-            if (mode === "missing") skipped += scan.existingCount;
-            const presence = new Map<string, boolean>();
-            for (const item of result.written) {
-              try {
-                const cues = await readStickHotCues(root, item.pdbId, item.filePath);
-                presence.set(item.filePath, Boolean(cues?.length));
-              } catch {
-                presence.set(item.filePath, false);
+      try {
+        await enqueueWork(
+          async () => {
+            await withStickMutation(root, async () => {
+              const scan = await scanPlaylistMagic(group.tracks, io, reportWorkProgress);
+              const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
+              if (!ready.length) {
+                skipped += mode === "missing" ? scan.existingCount : 0;
+                return;
               }
-            }
-            if (presence.size) {
-              setSets((current) => applyCuePresenceToStickSets(current, presence));
-            }
-          });
-        },
-        {
-          operation: "magic-cues",
-          key: `magic:${mode}:${pass}:${group.set.id}`,
-          label: magicWriteLabel(pass, mode),
-          target: group.set.name,
-        },
-      );
+              const result = await writePlaylistMagic(ready, pass, (key) => t(key), io, reportWorkProgress);
+              written += result.written.length;
+              failed += result.failed;
+              writes.push(...result.written.map((item) => ({ filePath: item.filePath, pdbId: item.pdbId })));
+              if (mode === "missing") skipped += scan.existingCount;
+              const presence = new Map<string, boolean>();
+              for (const item of result.written) {
+                try {
+                  const cues = await readStickHotCues(root, item.pdbId, item.filePath);
+                  presence.set(item.filePath, Boolean(cues?.length));
+                } catch {
+                  presence.set(item.filePath, false);
+                }
+              }
+              if (presence.size) {
+                setSets((current) => applyCuePresenceToStickSets(current, presence));
+              }
+            });
+          },
+          {
+            operation: "magic-cues",
+            key: `magic:${mode}:${pass}:${group.set.id}`,
+            label: magicWriteLabel(pass, mode),
+            target: group.set.name,
+          },
+        );
+      } catch (error) {
+        if (!isWorkCancelled(error)) throw error;
+        if (writes.length) setLastWrites(writes);
+        setStatus(t("library.stick.jobCancelled"));
+        return;
+      }
     }
     if (writes.length) setLastWrites(writes);
     magicStatus({ written: { length: written }, failed }, pass, skipped);
@@ -759,7 +782,8 @@ export function CueApp() {
     });
     await enqueueWork(
       async () => {
-        const result = await learnPlaylistMagic(inputs, io);
+        const result = await learnPlaylistMagic(inputs, io, reportWorkProgress);
+        if (isRunningWorkCancelled()) return;
         setStatus(
           result.saved
             ? t("library.stick.magicLearnDone", { tracks: result.samples, pads: result.pads })
@@ -772,7 +796,10 @@ export function CueApp() {
         label: t("library.stick.magicLearnFromCues"),
         target,
       },
-    );
+    ).catch((error: unknown) => {
+      if (!isWorkCancelled(error)) throw error;
+      setStatus(t("library.stick.jobCancelled"));
+    });
   }
 
   async function undoLastMagicWrites() {
@@ -785,17 +812,26 @@ export function CueApp() {
         await withStickMutation(root, async () => {
           const presence = new Map<string, boolean>();
           let restored = 0;
-          for (const item of writes) {
+          reportWorkProgress(0, writes.length);
+          for (let index = 0; index < writes.length; index += 1) {
+            if (isRunningWorkCancelled()) break;
+            const item = writes[index];
+            if (!item) break;
             const status = await restoreStickHotCues(root, item.pdbId, item.filePath);
             if (status === "restored") {
               restored += 1;
               const cues = await readStickHotCues(root, item.pdbId, item.filePath);
               presence.set(item.filePath, Boolean(cues?.length));
             }
+            reportWorkProgress(index + 1, writes.length);
             await yieldToUi();
           }
           if (presence.size) {
             setSets((current) => applyCuePresenceToStickSets(current, presence));
+          }
+          if (isRunningWorkCancelled()) {
+            if (restored) setLastWrites(writes);
+            return;
           }
           setLastWrites([]);
           setStatus(t("library.stick.magicUndone", { count: restored }));
@@ -806,7 +842,10 @@ export function CueApp() {
         key: "magic:undo",
         label: t("library.stick.magicUndo"),
       },
-    );
+    ).catch((error: unknown) => {
+      if (!isWorkCancelled(error)) throw error;
+      setStatus(t("library.stick.jobCancelled"));
+    });
   }
 
   const overall = useMemo(() => {
@@ -1134,24 +1173,7 @@ export function CueApp() {
         ) : null}
 
         {workQueue.magicPlaylistJobs.length ? (
-          <ul className="job-list">
-            {magicJobView.shown.map((job) => (
-              <li key={job.id} className="job-strip">
-                <strong>{job.target ?? job.label}</strong>
-                <span>
-                  {job.status === "queued"
-                    ? `${t("library.stick.jobQueued")} · ${t("library.stick.magicQueueWaiting", { position: job.position })}`
-                    : t("library.stick.jobRunning")}
-                  {` · ${job.label}`}
-                </span>
-              </li>
-            ))}
-            {magicJobView.hidden ? (
-              <li className="job-strip">
-                <span>{t("library.stick.jobMore", { count: magicJobView.hidden })}</span>
-              </li>
-            ) : null}
-          </ul>
+          <WorkQueueList jobs={workQueue.magicPlaylistJobs} waitingCount={waitingJobCount} />
         ) : null}
 
         {draftView.count > 0 || bulkProgress ? (

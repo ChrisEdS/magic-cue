@@ -207,6 +207,53 @@ test("write only stores Mix/Out maps for the chosen tracks", async () => {
   assert.equal(result.failed, 0);
 });
 
+test("write reports progress and stops before the next file when cancelled", async () => {
+  const wrote: string[] = [];
+  const progress: Array<[number, number]> = [];
+  let cancelled = false;
+  const io: PlaylistMagicIo = {
+    readBeats: async () => beats,
+    readPhrases: async () => song,
+    readCues: async () => (wrote.length ? [{ slot: 0, timeMs: 0, name: "Start" }] : []),
+    writeCues: async (_pdbId, _cues, path) => {
+      wrote.push(path);
+      cancelled = true;
+      return "written";
+    },
+    isCancelled: () => cancelled,
+  };
+  const result = await writePlaylistMagic(
+    [ready({ filePath: "/a" }), ready({ pdbId: 2, filePath: "/b" })],
+    "mix",
+    (key) => key,
+    io,
+    (done, total) => progress.push([done, total]),
+  );
+  assert.deepEqual(wrote, ["/a"]);
+  assert.equal(result.written.length, 1);
+  assert.deepEqual(progress[0], [0, 2]);
+  assert.deepEqual(progress.at(-1), [1, 2]);
+});
+
+test("scan reports progress for every title", async () => {
+  const progress: number[] = [];
+  const io: PlaylistMagicIo = {
+    readBeats: async () => beats,
+    readPhrases: async () => song,
+    readCues: async () => [],
+    writeCues: async () => "written",
+  };
+  await scanPlaylistMagic(
+    [
+      { pdbId: 1, filePath: "/a.mp3" },
+      { pdbId: 2, filePath: "/b.mp3" },
+    ],
+    io,
+    (done) => progress.push(done),
+  );
+  assert.deepEqual(progress, [0, 1, 2]);
+});
+
 test("stick playlist rows with empty paths are left out of the batch", () => {
   assert.deepEqual(
     stickTracksForMagic([

@@ -7,7 +7,9 @@ import {
   magicJobForPlaylist,
   getWorkQueueSnapshot,
   isRunningWorkCancelled,
+  moveQueuedWorkJob,
   playlistIdFromEnergyJobKey,
+  reportWorkProgress,
   subscribeWorkQueue,
   workQueueDepth,
 } from "./work-queue.ts";
@@ -115,6 +117,101 @@ test("a running energy job can be cancelled before it writes", async () => {
     ),
     false,
   );
+});
+
+test("waiting jobs can be reordered without moving the running job", async () => {
+  let release!: () => void;
+  const order: string[] = [];
+  const first = enqueueWork(
+    async () => {
+      order.push("run");
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+    { operation: "magic-cues", key: "magic:missing:mix:playlist:1", label: "Mix", target: "A" },
+  );
+  const second = enqueueWork(
+    async () => {
+      order.push("b");
+    },
+    { operation: "magic-cues", key: "magic:missing:mix:playlist:2", label: "Mix", target: "B" },
+  );
+  const third = enqueueWork(
+    async () => {
+      order.push("c");
+    },
+    { operation: "magic-cues", key: "magic:missing:mix:playlist:3", label: "Mix", target: "C" },
+  );
+  const fourth = enqueueWork(
+    async () => {
+      order.push("d");
+    },
+    { operation: "magic-cues", key: "magic:missing:mix:playlist:4", label: "Mix", target: "D" },
+  );
+
+  while (getWorkQueueSnapshot().jobs[0]?.status !== "running") {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal(moveQueuedWorkJob("magic-cues", "magic:missing:mix:playlist:1", -1), false);
+  assert.equal(moveQueuedWorkJob("magic-cues", "magic:missing:mix:playlist:3", -1), true);
+  assert.equal(
+    getWorkQueueSnapshot().jobs.find((job) => job.key === "magic:missing:mix:playlist:3")?.position,
+    1,
+  );
+  assert.equal(
+    getWorkQueueSnapshot().jobs.find((job) => job.key === "magic:missing:mix:playlist:2")?.position,
+    2,
+  );
+  assert.equal(moveQueuedWorkJob("magic-cues", "magic:missing:mix:playlist:4", 1), false);
+  assert.equal(moveQueuedWorkJob("magic-cues", "magic:missing:mix:playlist:2", 1), true);
+  release();
+  await Promise.all([first, second, third, fourth]);
+  assert.deepEqual(order, ["run", "c", "d", "b"]);
+});
+
+test("a running Magic Cue job can be cancelled before the next file", async () => {
+  let wrote = false;
+  const running = enqueueWork(
+    async () => {
+      while (!isRunningWorkCancelled()) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      if (!isRunningWorkCancelled()) wrote = true;
+    },
+    {
+      operation: "magic-cues",
+      key: "magic:missing:mix:playlist:9",
+      label: "Fehlende mit Mix",
+      target: "Tech it Deep",
+    },
+  );
+  while (getWorkQueueSnapshot().jobs[0]?.status !== "running") {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal(cancelWorkJob("magic-cues", "magic:missing:mix:playlist:9"), true);
+  assert.equal(getWorkQueueSnapshot().jobs[0]?.cancelling, true);
+  await assert.rejects(running, /cancelled/);
+  assert.equal(wrote, false);
+});
+
+test("the running job exposes reported progress", async () => {
+  let release!: () => void;
+  const running = enqueueWork(
+    async () => {
+      reportWorkProgress(2, 8);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+    { operation: "magic-cues", key: "magic:read:playlist:4", label: "Read", target: "A" },
+  );
+  while (!getWorkQueueSnapshot().jobs[0]?.progress) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.deepEqual(getWorkQueueSnapshot().jobs[0]?.progress, { done: 2, total: 8 });
+  release();
+  await running;
 });
 
 test("cancelling a running non-energy job is refused", async () => {

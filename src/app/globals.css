@@ -665,6 +665,32 @@ button {
   gap: var(--space-3);
   justify-content: space-between;
   flex-wrap: wrap;
+  align-items: start;
+}
+
+.job-strip-main {
+  display: grid;
+  gap: var(--space-2);
+  min-width: min(100%, 16rem);
+  flex: 1 1 16rem;
+}
+
+.job-strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: end;
+}
+
+.job-progress {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.job-progress .progress-track {
+  margin-bottom: 0;
 }
 
 .playlist-toolbar {

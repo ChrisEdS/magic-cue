@@ -21,12 +21,20 @@ export type WorkJob = {
   target?: string;
 };
 
+export type WorkJobProgress = {
+  done: number;
+  total: number;
+};
+
 export type WorkJobSnapshot = WorkJob & {
   id: string;
   status: WorkJobStatus;
   /** One-based position among waiting jobs. Running and completed jobs are zero. */
   position: number;
   error?: string;
+  progress?: WorkJobProgress;
+  /** True while a running job was asked to stop and is finishing the current file. */
+  cancelling?: boolean;
 };
 
 export type WorkQueueSnapshot = {
@@ -80,6 +88,11 @@ export function isWorkCancelled(error: unknown): boolean {
   return error instanceof Error && error.message === WORK_CANCELLED;
 }
 
+/** Running jobs that check `isRunningWorkCancelled` between files can stop safely. */
+export function runningWorkCanCancel(operation: string): boolean {
+  return operation.startsWith("energy") || operation === "magic-cues";
+}
+
 type Entry = {
   id: string;
   job: WorkJob;
@@ -88,6 +101,7 @@ type Entry = {
   reject: (error: unknown) => void;
   promise: Promise<unknown>;
   cancelled: boolean;
+  progress?: WorkJobProgress;
 };
 
 const pending: Entry[] = [];
@@ -102,17 +116,21 @@ function identity(job: Pick<WorkJob, "operation" | "key">): string {
   return `${job.operation}\u0000${job.key}`;
 }
 
+function snapshotOf(entry: Entry, status: WorkJobStatus, position: number): WorkJobSnapshot {
+  return {
+    ...entry.job,
+    id: entry.id,
+    status,
+    position,
+    ...(entry.progress ? { progress: entry.progress } : {}),
+    ...(status === "running" && entry.cancelled ? { cancelling: true } : {}),
+  };
+}
+
 function publish(): void {
   const live: WorkJobSnapshot[] = [
-    ...(running
-      ? [{ ...running.job, id: running.id, status: "running" as const, position: 0 }]
-      : []),
-    ...pending.map((entry, index) => ({
-      ...entry.job,
-      id: entry.id,
-      status: "queued" as const,
-      position: index + 1,
-    })),
+    ...(running ? [snapshotOf(running, "running", 0)] : []),
+    ...pending.map((entry, index) => snapshotOf(entry, "queued", index + 1)),
   ];
   snapshot = { count: live.length, jobs: [...live, ...history] };
   for (const listener of listeners) listener();
@@ -201,14 +219,29 @@ export function isRunningWorkCancelled(): boolean {
 }
 
 /**
- * Cancels a waiting named job immediately. A running energy job is marked so
- * its loop can stop before the next file write; stick/library work is not cut.
+ * Report track progress for the live job. Ignored when nothing is running
+ * or the counts are not usable.
+ */
+export function reportWorkProgress(done: number, total: number): void {
+  if (!running) return;
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total < 0 || done < 0) return;
+  const next = { done: Math.min(done, total || done), total };
+  const prev = running.progress;
+  if (prev && prev.done === next.done && prev.total === next.total) return;
+  running.progress = next;
+  publish();
+}
+
+/**
+ * Cancels a waiting named job immediately. A running energy or Magic Cue job
+ * is marked so its loop can stop before the next file; the current file write
+ * finishes first. Stick/library reads that cannot pause stay uncut.
  */
 export function cancelWorkJob(operation: string, key: string): boolean {
   const entry = activeByKey.get(identity({ operation, key }));
   if (!entry) return false;
   if (entry === running) {
-    if (!entry.job.operation.startsWith("energy")) return false;
+    if (!runningWorkCanCancel(entry.job.operation)) return false;
     if (entry.cancelled) return true;
     entry.cancelled = true;
     publish();
@@ -223,12 +256,31 @@ export function cancelWorkJob(operation: string, key: string): boolean {
   return true;
 }
 
+/**
+ * Moves a waiting job one slot up (`delta` -1) or down (`delta` 1).
+ * The running job stays put.
+ */
+export function moveQueuedWorkJob(operation: string, key: string, delta: number): boolean {
+  if (delta !== -1 && delta !== 1) return false;
+  const entry = activeByKey.get(identity({ operation, key }));
+  if (!entry || entry === running) return false;
+  const index = pending.indexOf(entry);
+  if (index < 0) return false;
+  const next = index + delta;
+  if (next < 0 || next >= pending.length) return false;
+  pending.splice(index, 1);
+  pending.splice(next, 0, entry);
+  publish();
+  return true;
+}
+
 async function pump() {
   if (running) return;
   try {
     while (pending.length) {
       const job = pending.shift()!;
       running = job;
+      job.progress = undefined;
       publish();
       try {
         if (job.cancelled) {
